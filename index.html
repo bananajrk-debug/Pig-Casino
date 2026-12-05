@@ -238,7 +238,7 @@ function removeLater(o, sec) { setTimeout(() => removeObj(o), sec * 1000); }
 const pops = [];
 function popText(text, pos, color = '#ffe36e', scale = 1.2) { const s = makeLabel(text, color, scale, 'rgba(0,0,0,0.6)'); s.position.copy(pos); scene.add(s); pops.push({ s, t: 0 }); }
 const coinGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.025, 14);
-const coinMat = mat(0xffd34d, { metalness: 0.8, roughness: 0.25, emissive: 0x553300 });
+const coinMat = mat(0xffd34d, { metalness: 0.5, roughness: 0.3, emissive: 0x664400 });
 const coins = [];
 function coinBurst(pos, n = 24) {
   for (let i = 0; i < n; i++) {
@@ -563,7 +563,7 @@ road(0, 86, 0, -84);            // 南北の大通り
 road(-100, 0, 92, 0);           // 東西の大通り
 road(-36, 84, 36, 84, 6);       // 海辺の遊歩道
 road(30, 84, 30, 96, 4); road(-30, 84, -30, 96, 4);
-road(-30, 0, -58, -30, 5);      // ブタレース場へ
+road(-30, 0, -42, -34, 5);      // ブタレース場へ
 road(48, 0, 64, -68, 4);        // 灯台へ
 road(4, 45, 82, 45, 5); road(-4, 48, -82, 48, 5); // 住宅街
 road(-15, -84, 15, -84, 6);     // カジノ通りの奥
@@ -579,7 +579,7 @@ road(-15, -84, 15, -84, 6);     // カジノ通りの奥
 const PIG_PINK = 0xffb3c8;
 function makePig(accent = 0xff5555, opt = {}) {
   const g = new THREE.Group();
-  const skin = mat(opt.skin ?? PIG_PINK, { roughness: 0.6, ...(opt.gold ? { metalness: 0.9, roughness: 0.25 } : {}) });
+  const skin = opt.gold ? mat(0xffc83a, { metalness: 0.55, roughness: 0.3, emissive: 0x553300 }) : mat(opt.skin ?? PIG_PINK, { roughness: 0.6 });
   const dark = mat(0x5a2a3a);
   const body = sph(0.72, skin, 0, 0.95, 0, g); body.scale.set(1, 0.85, 1.25);
   sph(0.5, skin, 0, 1.38, 0.78, g);
@@ -840,7 +840,7 @@ function buildRouletteTable(g) {
   cyl(1.16, 1.16, 0.03, 0x2a1508, 0, 0.245, 0, wheel, 48);
   const disc = new THREE.Mesh(new THREE.CircleGeometry(1.08, 74), mat(0xffffff, { map: WHEEL_TEX, roughness: 0.35 }));
   disc.rotation.x = -Math.PI / 2; disc.position.y = 0.012; disc.receiveShadow = true; spinner.add(disc);
-  const gold = mat(0xd4af37, { metalness: 0.85, roughness: 0.2 });
+  const gold = mat(0xe0b840, { metalness: 0.55, roughness: 0.3, emissive: 0x332200 });
   for (let i = 0; i < 37; i++) { const a = i * SEG, f = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.04, 0.012), gold); f.position.set(Math.cos(a) * 0.96, 0.03, Math.sin(a) * 0.96); f.rotation.y = -a; spinner.add(f); }
   cyl(0.05, 0.14, 0.32, gold, 0, 0.16, 0, spinner, 12);
   for (let k = 0; k < 2; k++) { const bar = box(0.55, 0.04, 0.04, gold, 0, 0.26, 0, spinner); bar.rotation.y = (k * Math.PI) / 2; }
@@ -856,7 +856,7 @@ function buildRouletteTable(g) {
   return { g, wheel, spinner, ball, matMesh, hover, chips, phi: 0, beta: 0, rad: 0.83, pocket: null, anim: null, betsKey: '' };
 }
 // ===== スロットマシン =====
-const ledFont = 'bold 34px "Courier New", monospace';
+const ledFont = 'bold 28px "Courier New", monospace';
 function buildSlotMachine(parent, x, z, color) {
   const g = new THREE.Group(); g.position.set(x, 0, z); parent.add(g);
   const body = mat(color, { metalness: 0.45, roughness: 0.35 }), chrome = mat(0xdddddd, { metalness: 0.9, roughness: 0.15 }), dark = mat(0x0b0b10);
@@ -904,8 +904,8 @@ function drawLed(m, credit, bet, win) {
   const c = m.ledC.getContext('2d');
   c.fillStyle = '#100404'; c.fillRect(0, 0, 512, 64);
   c.font = ledFont; c.textBaseline = 'middle';
-  c.fillStyle = '#ff5030'; c.textAlign = 'left'; c.fillText(`CREDIT ${credit}`, 10, 34);
-  c.fillStyle = '#ffd040'; c.textAlign = 'right'; c.fillText(`BET ${bet}  WIN ${win}`, 502, 34);
+  c.fillStyle = '#ff5030'; c.textAlign = 'left'; c.fillText(`CREDIT ${Math.floor(credit)}`, 10, 34, 270);
+  c.fillStyle = '#ffd040'; c.textAlign = 'right'; c.fillText(`BET ${bet} WIN ${win}`, 502, 34, 220);
   m.ledTex.needsUpdate = true;
 }
 // ===== ポーカー台 =====
@@ -1008,7 +1008,6 @@ let tavernBartender;
   const bottleCols = [0x2a7a3a, 0x8a3a1a, 0xd4af37, 0x3a4a9a, 0xaa2244];
   for (let i = 0; i < 30; i++) { const b = cyl(0.07, 0.08, 0.36, mat(bottleCols[i % 5], { roughness: 0.2, metalness: 0.2, transparent: true, opacity: 0.85 }), -5.6 + (i % 15) * 0.8, 1.42 + Math.floor(i / 15) * 0.8, -10.25, g, 8); }
   tavernBartender = npcPig(0, -8.3, 0, 0x2a2a2a, { hat: 'none', apron: 0xf4f0e8, bow: true }, g);
-  for (const sx of [-1, 1]) box(1.4, 0.8, 0.5, 0x5a3412, sx * 4.5, 1.6, -7.0, g).visible = false;
   colRectL(g, -6.1, 6.1, -6.95, -6.05); colCircL(g, 0, -8.3, 0.9);
   // 樽・丸テーブル・暖炉・ダーツ・ランタン
   for (const [x, z] of [[-8.6, 9.2], [-8.6, 7.6], [-7.2, 9.2], [8.6, 9.2], [8.6, -9.2], [-8.6, -9.2]]) { const b = cyl(0.6, 0.6, 1.2, woodMat, x, 0.6, z, g, 14); colCircL(g, x, z, 0.65); cyl(0.62, 0.62, 0.06, 0x333333, x, 0.3, z, g, 14); cyl(0.62, 0.62, 0.06, 0x333333, x, 0.9, z, g, 14); }
@@ -1049,7 +1048,7 @@ let tavernBartender;
   for (const x of [-6.8, -3.6, 3.6, 6.8]) { cyl(0.42, 0.48, 7.5, 0xf8f2e2, x, 3.75, 7.5, g, 16); box(1.1, 0.3, 1.1, 0xe0d4b8, x, 7.45, 7.5, g); colCircL(g, x, 7.5, 0.5); }
   box(16, 0.25, 1.8, 0xe8e0cc, 0, 0.125, 8.6, g);
   signBoard('🐷 PIG BANK ＊ 両替所', 11, 1.2, 0, 8.9, 7.95, 0, g, ['#1a3a2a', '#ffd75e', '#ffd75e']);
-  const gold = mat(0xd4af37, { metalness: 0.85, roughness: 0.25 });
+  const gold = mat(0xe0b840, { metalness: 0.55, roughness: 0.3, emissive: 0x332200 });
   box(12.4, 1.15, 0.8, 0x5a3412, 0, 0.575, 2, g, { roughness: 0.5 }); box(12.6, 0.08, 1.0, 0x2a2a2a, 0, 1.19, 2, g, { roughness: 0.3 });
   for (const x of [-6, -2, 2, 6]) box(0.1, 1.2, 0.1, gold, x, 1.8, 2, g);
   box(12.2, 0.08, 0.12, gold, 0, 2.42, 2, g);
@@ -1135,7 +1134,7 @@ const HOUSES = [
   [48, 57, 0xe8e0ff, 0x3a7a4a, 0], [64, 57, 0xfff0c8, 0x9a3a2a, 0], [78, 56, 0xd8f0e8, 0xc0392b, 0],
   [-50, 36, 0xf8d8e0, 0x2a6a8a, Math.PI], [-64, 36, 0xfff0c8, 0x3a7a4a, Math.PI], [-78, 34, 0xe8e0ff, 0x9a3a2a, Math.PI],
   [-50, 60, 0xd8f0e8, 0x7a3a8a, 0], [-66, 60, 0xf8d8e0, 0xc0392b, 0], [-80, 58, 0xfff0c8, 0x2a6a8a, 0],
-  [50, -24, 0xfff0c8, 0x2a6a8a, Math.PI / 2], [66, -30, 0xf8d8e0, 0x3a7a4a, Math.PI / 2], [52, -44, 0xd8f0e8, 0x9a3a2a, -Math.PI / 2],
+  [43, -26, 0xfff0c8, 0x2a6a8a, Math.PI / 2], [66, -30, 0xf8d8e0, 0x3a7a4a, Math.PI / 2], [52, -44, 0xd8f0e8, 0x9a3a2a, -Math.PI / 2],
   [-28, -26, 0xe8e0ff, 0xc0392b, -Math.PI / 2], [40, 70, 0xf8d8e0, 0x2a6a8a, Math.PI / 2], [-40, 72, 0xd8f0e8, 0x9a3a2a, -Math.PI / 2],
 ];
 HOUSES.forEach(([x, z, w, r, yaw], i) => house(x, z, 8 + (i % 3), 7 + (i % 2), w, r, yaw, i % 4 === 0 ? 2 : 1));
@@ -1155,7 +1154,7 @@ for (const px of PIERS) {
   addStation({ kind: 'fishing', px, point: new V3(px, 0, 120), r: 5, label: '🎣 釣り' });
 }
 npcPig(27.6, 98, Math.PI * 0.6, 0x3a7ad0, { skin: 0xf0a0b8 });
-const lbFish = makeLabel('🎣 釣り場', '#ffe36e', 1.4); lbFish.position.set(0, 5, 98); scene.add(lbFish);
+for (const px of PIERS) { const lb = makeLabel('🎣 釣り場', '#ffe36e', 1.4); lb.position.set(px, 5, 100); scene.add(lb); }
 // 造船所
 const SHIP_HOME = new V3(-134, 0, 0);
 {
@@ -1210,9 +1209,9 @@ let raceBoard;
   for (const x of [-82, -34]) { box(0.1, 0.1, 14, fenceMat, x, 1.0, -46); }
   colRect(-82.2, -33.8, -53.2, -38.8);
   // 観客席
-  for (let i = 0; i < 3; i++) box(26, 0.5 + i * 0.5, 1.4, woodMat, -58, 0.25 + i * 0.25, -32 - i * -1.4 + 2.8);
-  colRect(-71, -45, -32.8, -28.4);
-  for (let i = 0; i < 6; i++) npcPig(-68 + i * 4, -30.4 + (i % 2) * 1.4, Math.PI, [0xff6b8a, 0x6bd8ff, 0xffd75e][i % 3], { hat: i % 2 ? 'cap' : 'top' }).position.y = 0.5 + (i % 2) * 0.5;
+  for (let i = 0; i < 3; i++) box(26, 0.5 + i * 0.5, 1.4, woodMat, -58, 0.25 + i * 0.25, -31 + i * 1.4);
+  colRect(-71, -45, -31.7, -27.5);
+  for (let i = 0; i < 6; i++) npcPig(-68 + i * 4, -31 + (i % 2) * 1.4, Math.PI, [0xff6b8a, 0x6bd8ff, 0xffd75e][i % 3], { hat: i % 2 ? 'cap' : 'top' }).position.y = 0.5 + (i % 2) * 0.5;
   // 電光掲示板
   const bc = document.createElement('canvas'); bc.width = 1024; bc.height = 384;
   const bt = new THREE.CanvasTexture(bc); bt.colorSpace = THREE.SRGBColorSpace;
@@ -1265,7 +1264,7 @@ function buildShip(parts) {
     const dx = r.x2 - r.x1, dz = r.z2 - r.z1, L2 = dx * dx + dz * dz, t = Math.max(0, Math.min(1, ((x - r.x1) * dx + (z - r.z1) * dz) / L2));
     return Math.hypot(x - (r.x1 + t * dx), z - (r.z1 + t * dz)) < r.w / 2 + m;
   });
-  const blocked = (x, z) => Math.hypot(x, z) < 23 || inRoad(x, z, 2) || occ.some((o) => x > o.x1 - 3 && x < o.x2 + 3 && z > o.z1 - 3 && z < o.z2 + 3) || (x > -84 && x < -32 && z > -56 && z < -26) || (x > 24 && x < 36 && z > 90) || (x < -24 && x > -36 && z > 90);
+  const blocked = (x, z) => Math.hypot(x, z) < 23 || inRoad(x, z, 2) || occ.some((o) => x > o.x1 - 3 && x < o.x2 + 3 && z > o.z1 - 3 && z < o.z2 + 3) || (x > -86 && x < -30 && z > -58 && z < -14) || (x > 24 && x < 36 && z > 90) || (x < -24 && x > -36 && z > 90);
   let seed = 11; const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const palms = [];
   for (let tries = 0; tries < 3000 && palms.length < 110; tries++) {
@@ -1420,18 +1419,18 @@ function poseFor() {
       return { x: p.x, z: p.z, ry: g.rotation.y + a + Math.PI, cam: L(g, Math.sin(a) * 4.45, 4.3, -0.9 + Math.cos(a) * 4.45), look: L(g, 0, 1.0, -0.25) };
     }
     case 'roulette': { const g = s.g, p = L(g, 2.6 + play.off, 0, 2.6); return { x: p.x, z: p.z, ry: g.rotation.y + Math.PI, cam: L(g, 0.2, 4.3, 4.3), look: L(g, 0.15, 1.0, 0) }; }
-    case 'slots': { const m = play.machine.g, g = s.g, p = L(m, 0.95, 0, 1.85); return { x: p.x, z: p.z, ry: g.rotation.y + Math.PI + 0.45, cam: L(m, -0.15, 2.42, 2.15), look: L(m, 0, 1.68, 0.3) }; }
+    case 'slots': { const m = play.machine.g, g = s.g, p = L(m, 1.3, 0, 1.7); return { x: p.x, z: p.z, ry: g.rotation.y + Math.PI + 0.6, cam: L(m, -0.25, 2.3, 3.4), look: L(m, 0, 1.15, 0.3) }; }
     case 'poker': {
       const tb = tables.pk[s.t], g = tb.g, st = pkState[s.t];
       if (st && st.mySeat >= 0) { const P = PK_SEATS[st.mySeat], ox = Math.cos(P.a), oz = Math.sin(P.a), p = L(g, P.x, 0, P.z); return { x: p.x, z: p.z, ry: g.rotation.y + P.ry, cam: L(g, P.x + ox * 0.6, 4.2, P.z + oz * 0.6), look: L(g, ox * 1.0, 1.0, oz * 1.0) }; }
       const p = L(g, tb.stand[0], 0, tb.stand[1]); return { x: p.x, z: p.z, ry: g.rotation.y + Math.PI, cam: L(g, ...tb.cam), look: L(g, 0, 1.0, 0) };
     }
     case 'fishing': { const px = s.px; return { x: px, z: 121.2, ry: 0, cam: new V3(px - 4.8, 3.4, 117.6), look: new V3(px + 1.2, 0.6, 126) }; }
-    case 'shipyard': return { x: -104, z: 0, ry: -Math.PI / 2, cam: new V3(-108, 6, 9.5), look: new V3(-128, 2, 0) };
+    case 'shipyard': return { x: -104, z: 0, ry: -Math.PI / 2, cam: new V3(-115, 5.5, 9), look: new V3(-132, 2, 0) };
     case 'bank': return { x: 30, z: -14.5, ry: Math.PI, cam: new V3(31.8, 3.5, -10.5), look: new V3(30, 1.7, -18.5) };
     case 'shop': return { x: 10.3, z: 30, ry: Math.PI / 2, cam: new V3(7, 3.3, 32.6), look: new V3(14.5, 1.5, 30) };
     case 'bar': return { x: -38, z: 21.4, ry: 0, cam: new V3(-36.4, 3.5, 17.4), look: new V3(-38.4, 1.6, 25.5) };
-    case 'race': return { x: -58, z: -36.5, ry: Math.PI, cam: new V3(-58, 9, -23.5), look: new V3(-58, 0.8, -47) };
+    case 'race': return { x: -58, z: -36.5, ry: Math.PI, cam: new V3(-58, 7.5, -27.5), look: new V3(-58, 0.3, -46.5) };
   }
 }
 function enterPlay(st) {
@@ -1609,8 +1608,8 @@ function bjSync(s) {
     bjShownKey = key;
     const wait = 600 + s.dealer.length * 450;
     setTimeout(() => {
-      const P = W(g, Math.sin(a) * 1.6, 2.2, -0.9 + Math.cos(a) * 1.6);
-      popText(s.result, P, s.payout > s.bet ? '#6bff8f' : s.payout === s.bet ? '#fff' : '#ff8a8a', 1.1);
+      const P = W(g, Math.sin(a) * 0.9, 1.7, -0.9 + Math.cos(a) * 0.9);
+      popText(s.result, P, s.payout > s.bet ? '#6bff8f' : s.payout === s.bet ? '#fff' : '#ff8a8a', 0.6);
       const stack = bjBetStack;
       if (!stack) return;
       if (s.payout > s.bet) {
@@ -1658,7 +1657,7 @@ function hlSync(s) {
     hlLastKey = key;
     hlNext = makeCard(null, 0, g); hlNext.position.copy(tb.shoe); moveTo(hlNext, HL_NEXT.clone(), 0, 8); setCardFace(hlNext, s.last.next, 0.45);
     setTimeout(() => {
-      popText(s.last.win ? `${s.last.guess === 'high' ? 'HIGH' : 'LOW'} 的中！` : 'ハズレ…', W(g, 0, 2.2, 0.3), s.last.win ? '#6bff8f' : '#ff8a8a', 1);
+      popText(s.last.win ? `${s.last.guess === 'high' ? 'HIGH' : 'LOW'} 的中！` : 'ハズレ…', W(g, 0, 1.6, 0.2), s.last.win ? '#6bff8f' : '#ff8a8a', 0.6);
       if (s.last.win && hlCur && hlNext) {
         setChips(hlPot, s.pot);
         moveTo(hlCur, tb.discard.clone(), 0.5, 7); removeLater(hlCur, 1.2);
@@ -1715,7 +1714,7 @@ socket.on('slotResult', (r) => {
       slotSpinning = false; me.pc = r.pc; updateHUD();
       drawLed(m, r.pc, slotBetNow, r.win);
       slotMsg = r.win > 0 ? `${r.kind}　+${fpc(r.win)}` : 'はずれ…';
-      if (r.win > slotBetNow) { m.flash = r.mult >= 15 ? 4 : 1.5; coinBurst(W(m.g, 0, 0.9, 0.7), Math.min(60, 10 + r.mult)); popText(`+${fpc(r.win)}`, W(m.g, 0, 3.2, 0.4), '#6bff8f', 1); }
+      if (r.win > slotBetNow) { m.flash = r.mult >= 15 ? 4 : 1.5; coinBurst(W(m.g, 0, 0.9, 0.7), Math.min(60, 10 + r.mult)); popText(`+${fpc(r.win)}`, W(m.g, 0, 3.3, 0.4), '#6bff8f', 0.7); }
       renderBarIf('slots');
     }, 550);
   }, ms));
@@ -2117,19 +2116,19 @@ socket.on('me', (d) => {
   updateHUD();
   if (play && ['shipyard', 'bank', 'shop', 'bar'].includes(play.kind)) renderBar();
 });
-socket.on('exchanged', (d) => { popText(d.dir === 'toPC' ? `+${d.pc} PC` : `+${fmt(d.yen)}`, new V3(player.x, 3.6, player.z), '#ffd75e', 1); coinBurst(new V3(30, 1.6, -16.6), 14); });
+socket.on('exchanged', (d) => { popText(d.dir === 'toPC' ? `+${d.pc} PC` : `+${fmt(d.yen)}`, new V3(30, 2.6, -16.6), '#ffd75e', 0.6); coinBurst(new V3(30, 1.6, -16.6), 14); });
 socket.on('drank', (d) => {
   const pig = d.id === myId ? player.mesh : others[d.id]?.mesh;
   if (!pig) return;
   giveMug(pig);
-  popText(d.drink === 'milk' ? 'ぷはーっ！🍀' : 'ぷはーっ！', pig.position.clone().add(new V3(0, 3.6, 0)), '#fff', 0.9);
+  popText(d.drink === 'milk' ? 'ぷはーっ！🍀' : 'ぷはーっ！', pig.position.clone().add(new V3(0, 3.4, 0)), '#fff', d.id === myId && play ? 0.5 : 0.9);
 });
 socket.on('bjState', (s) => { bjState = s; bjSync(s); renderBarIf('blackjack'); });
 socket.on('hlState', (s) => { hlState = s; hlSync(s); setTimeout(() => renderBarIf('highlow'), s.last ? 1100 : 0); });
 socket.on('rlState', (s) => {
   const ti = s.t, tb = tables.rl[ti], prev = rlState[ti];
   if (s.phase === 'spin' && (!prev || prev.phase !== 'spin')) { rlWinMsg[ti] = ''; startWheelSpin(tb, s.result); }
-  if (s.phase === 'result' && prev && prev.phase === 'spin') popText(`${s.result}`, W(tb.g, -2.1, 2.4, 0), s.result === 0 ? '#6f6' : RED_NUMS.has(s.result) ? '#ff6b6b' : '#fff', 1.6);
+  if (s.phase === 'result' && prev && prev.phase === 'spin') popText(`${s.result}`, W(tb.g, -2.1, 2.2, 0), s.result === 0 ? '#6f6' : RED_NUMS.has(s.result) ? '#ff6b6b' : '#fff', 0.9);
   if (s.phase === 'bet' && prev && prev.phase !== 'bet') rlWinMsg[ti] = '';
   rlState[ti] = s; rlSyncChips(ti); renderBarIf('roulette', ti);
 });
