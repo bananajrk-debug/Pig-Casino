@@ -1,6 +1,7 @@
 // =====================================================
 //  カジノ島からの脱出 - サーバー
 //  Node.js + Express + Socket.io
+//  お金は2種類：円（釣り・船の部品）と PC＝ピッグコイン（カジノ専用）
 // =====================================================
 const express = require('express');
 const http = require('http');
@@ -14,7 +15,8 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 const PORT = process.env.PORT || 3000;
 
 // ===== ゲーム設定 =====
-const START_MONEY = 0; // 最初は無一文。釣りで稼ぐ
+const START_MONEY = 0;   // 円。最初は無一文 → 釣りで稼ぐ
+const PC_PER_10YEN = 20; // 10円 = 20PC
 const GOAL_PARTS = [
   { id: 'hull',    name: '船体',       price: 15000 },
   { id: 'engine',  name: 'エンジン',   price: 15000 },
@@ -23,10 +25,25 @@ const GOAL_PARTS = [
   { id: 'rudder',  name: '舵',         price: 5000 },
   { id: 'compass', name: 'コンパス',   price: 2000 },
 ]; // 合計 50,000円
+// クライアントの配置と合わせる（少し広めに判定）
 const STATIONS = {
-  fishing:  { x: 25,  z: 73, r: 10 },
-  shipyard: { x: -46, z: 16, r: 14 },
+  fishing: [{ x: 30, z: 121 }, { x: -30, z: 121 }],
+  fishR: 9,
+  shipyard: { x: -104, z: 0, r: 18 },
+  bank: { x: 27, z: 0, r: 14 },
+  shop: { x: 14, z: 32, r: 12 },
+  bar: { x: -37, z: 0, r: 16 },
 };
+const RODS = [
+  { id: 0, name: 'ふつうの竿', price: 0,    boost: 0 },
+  { id: 1, name: '丈夫な竿',   price: 1500, boost: 0.6 },
+  { id: 2, name: '黄金の竿',   price: 6000, boost: 1.4 },
+];
+const DRINKS = [
+  { id: 'juice', name: 'ヤシの実ジュース', price: 10 },
+  { id: 'cider', name: 'ブタサイダー',     price: 20 },
+  { id: 'milk',  name: 'ラッキーミルク',   price: 50, luck: true }, // 3分間、釣りの稼ぎ+10%
+];
 const COLORS = ['#ff5555', '#55aaff', '#ffcc33', '#66dd66', '#ff88dd', '#aa77ff', '#ff9944', '#44dddd'];
 
 // ===== ユーティリティ =====
@@ -38,13 +55,11 @@ function makeDeck() {
   for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
   return d;
 }
-function validBet(p, amount, min = 1) {
-  const a = toInt(amount);
-  if (a < min || a > p.money) return 0;
-  return a;
-}
+function validPC(p, amount, min = 1) { const a = toInt(amount); return a < min || a > p.pc ? 0 : a; }
 const dist = (p, st) => Math.hypot(p.x - st.x, p.z - st.z);
-function sendMe(p) { io.to(p.id).emit('me', { money: p.money, parts: p.parts, escaped: p.escaped }); }
+function sendMe(p) {
+  io.to(p.id).emit('me', { money: p.money, pc: p.pc, parts: p.parts, escaped: p.escaped, rod: p.rod, lucky: p.luckUntil > Date.now() });
+}
 function announce(room, text) { io.to(room.code).emit('announce', text); }
 function weightedPick(list, weights) {
   const total = weights.reduce((a, b) => a + b, 0);
@@ -58,13 +73,10 @@ const rooms = new Map();
 function getRoom(code) {
   let r = rooms.get(code);
   if (!r) {
-    r = {
-      code,
-      players: {},
-      roulette: { phase: 'bet', timeLeft: 15, result: null, bets: [], history: [] },
-      poker: makePoker(),
-      escapeCount: 0,
-    };
+    r = { code, players: {}, escapeCount: 0 };
+    r.roulettes = [makeRoulette(15), makeRoulette(8)];
+    r.pokers = [makePoker(r, 0), makePoker(r, 1)];
+    r.race = makeRace();
     rooms.set(code, r);
   }
   return r;
@@ -84,12 +96,12 @@ const FISH = [
 
 // ===== スロット =====
 const SLOT = [
-  { s: '🍒', w: 30, m: 5 },
-  { s: '🍋', w: 25, m: 8 },
-  { s: '🔔', w: 20, m: 15 },
-  { s: '⭐', w: 12, m: 25 },
-  { s: '💎', w: 8,  m: 50 },
-  { s: '7️⃣', w: 5,  m: 100 },
+  { s: 'cherry',  w: 30, m: 5 },
+  { s: 'lemon',   w: 25, m: 8 },
+  { s: 'bell',    w: 20, m: 15 },
+  { s: 'bar',     w: 12, m: 25 },
+  { s: 'coin',    w: 8,  m: 50 },
+  { s: 'seven',   w: 5,  m: 100 },
 ];
 
 // ===== ブラックジャック =====
@@ -100,9 +112,17 @@ function bjVal(cards) {
   return t;
 }
 
-// ===== ルーレット =====
+// ===== ハイ＆ロー =====
+function hlOdds(r) {
+  const hiP = (14 - r) / 13, loP = (r - 2) / 13;
+  const m = (p) => (p <= 0 ? 0 : Math.max(1.05, Math.floor((0.95 / p) * 100) / 100));
+  return { hiM: m(hiP), loM: m(loP) };
+}
+
+// ===== ルーレット（2台） =====
 const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 const RL_TYPES = ['num', 'red', 'black', 'odd', 'even', 'low', 'high', 'd1', 'd2', 'd3'];
+function makeRoulette(first) { return { phase: 'bet', timeLeft: first, result: null, bets: [], history: [] }; }
 function rlMult(type, n, r) {
   switch (type) {
     case 'num':   return r === n ? 35 : -1;
@@ -118,33 +138,29 @@ function rlMult(type, n, r) {
   }
   return -1;
 }
-function emitRoulette(room) {
-  const rl = room.roulette;
+function emitRoulette(room, ti) {
+  const rl = room.roulettes[ti];
   io.to(room.code).emit('rlState', {
-    phase: rl.phase, timeLeft: rl.timeLeft,
-    result: rl.phase === 'bet' ? null : rl.result,
-    history: rl.history,
+    t: ti, phase: rl.phase, timeLeft: rl.timeLeft,
+    result: rl.phase === 'bet' ? null : rl.result, history: rl.history,
     bets: rl.bets.map((b) => ({ pid: b.pid, name: b.name, color: b.color, type: b.type, n: b.n, amount: b.amount })),
   });
 }
-function rlTick(room) {
-  const rl = room.roulette;
+function rlTick(room, ti) {
+  const rl = room.roulettes[ti];
   rl.timeLeft--;
   if (rl.phase === 'bet' && rl.timeLeft <= 0) {
     rl.phase = 'spin'; rl.result = rnd(0, 36); rl.timeLeft = 7;
   } else if (rl.phase === 'spin' && rl.timeLeft <= 0) {
     const r = rl.result, wins = {};
-    for (const b of rl.bets) {
-      const m = rlMult(b.type, b.n, r);
-      if (m > 0) wins[b.pid] = (wins[b.pid] || 0) + b.amount * (m + 1);
-    }
+    for (const b of rl.bets) { const m = rlMult(b.type, b.n, r); if (m > 0) wins[b.pid] = (wins[b.pid] || 0) + b.amount * (m + 1); }
     for (const pid in wins) {
       const p = room.players[pid];
       if (!p) continue;
-      p.money += wins[pid];
+      p.pc += wins[pid];
       sendMe(p);
-      io.to(pid).emit('rlWin', { win: wins[pid], result: r });
-      if (wins[pid] >= 5000) announce(room, `🎡 ${p.name} がルーレットで ¥${wins[pid].toLocaleString()} 獲得！`);
+      io.to(pid).emit('rlWin', { t: ti, win: wins[pid], result: r });
+      if (wins[pid] >= 10000) announce(room, `🎡 ${p.name} がルーレットで ${wins[pid].toLocaleString()}PC 獲得！`);
     }
     rl.history.unshift(r);
     if (rl.history.length > 12) rl.history.pop();
@@ -152,16 +168,63 @@ function rlTick(room) {
   } else if (rl.phase === 'result' && rl.timeLeft <= 0) {
     rl.phase = 'bet'; rl.timeLeft = 15; rl.bets = []; rl.result = null;
   }
-  emitRoulette(room);
+  emitRoulette(room, ti);
 }
 
-// ===== ポーカー（テキサスホールデム・固定リミット） =====
-const PK = { SB: 10, BB: 20, SEATS: 6, MIN_BUYIN: 200, BOT_STACK: 1000, ACT_TIME: 20, MAX_RAISES: 4 };
-const BOT_NAMES = ['ボス・ゴンゾ', 'マダム・ルビー', '船長ジャック', 'カード職人ミノル', 'ラッキー・リン', 'ミスター・K'];
+// ===== ブタレース =====
+const RACERS = ['ブーちゃん', 'トンカツ号', 'ハムハム', 'ベーコン王', 'ピンクサンダー'];
+function makeRace() { const r = { phase: 'bet', timeLeft: 25, bets: [], history: [], result: null, raceNo: 0, startAt: 0 }; raceOdds(r); return r; }
+function raceOdds(r) {
+  r.str = RACERS.map(() => 0.6 + Math.random());
+  const total = r.str.reduce((a, b) => a + b, 0);
+  r.odds = r.str.map((s) => Math.max(1.3, Math.round((0.9 / (s / total)) * 10) / 10));
+}
+function emitRace(room) {
+  const r = room.race;
+  io.to(room.code).emit('raceState', {
+    phase: r.phase, timeLeft: r.timeLeft, names: RACERS, odds: r.odds, history: r.history, raceNo: r.raceNo,
+    result: r.phase === 'bet' ? null : r.result, elapsed: r.phase === 'race' ? (Date.now() - r.startAt) / 1000 : 0,
+    bets: r.bets.map((b) => ({ pid: b.pid, name: b.name, color: b.color, lane: b.lane, amount: b.amount })),
+  });
+}
+function raceTick(room) {
+  const r = room.race;
+  r.timeLeft--;
+  if (r.phase === 'bet' && r.timeLeft <= 0) {
+    // 強さで重みづけして着順を決める
+    const left = RACERS.map((_, i) => i), order = [];
+    while (left.length) { const i = weightedPick(left, left.map((k) => r.str[k])); order.push(i); left.splice(left.indexOf(i), 1); }
+    const times = []; let t = 9.5 + Math.random() * 0.6;
+    for (let k = 0; k < order.length; k++) { times[order[k]] = t; t += 0.15 + Math.random() * 0.6; }
+    r.result = { order, times };
+    r.phase = 'race'; r.raceNo++; r.startAt = Date.now();
+    r.timeLeft = Math.ceil(Math.max(...times)) + 2;
+  } else if (r.phase === 'race' && r.timeLeft <= 0) {
+    const win = r.result.order[0], wins = {};
+    for (const b of r.bets) if (b.lane === win) wins[b.pid] = (wins[b.pid] || 0) + Math.floor(b.amount * r.odds[win]);
+    for (const pid in wins) {
+      const p = room.players[pid];
+      if (!p) continue;
+      p.pc += wins[pid]; sendMe(p);
+      io.to(pid).emit('raceWin', { win: wins[pid], lane: win });
+      if (wins[pid] >= 10000) announce(room, `🐷 ${p.name} がブタレースで ${wins[pid].toLocaleString()}PC 的中！`);
+    }
+    r.history.unshift(win);
+    if (r.history.length > 8) r.history.pop();
+    r.phase = 'result'; r.timeLeft = 6;
+  } else if (r.phase === 'result' && r.timeLeft <= 0) {
+    r.phase = 'bet'; r.timeLeft = 25; r.bets = []; r.result = null; raceOdds(r);
+  }
+  emitRace(room);
+}
+
+// ===== ポーカー（テキサスホールデム・固定リミット、2台） =====
+const PK = { SB: 10, BB: 20, SEATS: 6, MIN_BUYIN: 400, BOT_STACK: 2000, ACT_TIME: 20, MAX_RAISES: 4 };
+const BOT_NAMES = ['ボス・ゴンゾ', 'マダム・ルビー', '船長ジャック', 'カード職人ミノル', 'ラッキー・リン', 'ミスター・K', '酔いどれトン吉', 'ハムレット卿'];
 const HAND_NAMES = ['ハイカード', 'ワンペア', 'ツーペア', 'スリーカード', 'ストレート', 'フラッシュ', 'フルハウス', 'フォーカード', 'ストレートフラッシュ'];
 
-function makePoker() {
-  return { seats: Array(PK.SEATS).fill(null), phase: 'waiting', deck: [], board: [], dealer: -1, toAct: -1,
+function makePoker(room, ti) {
+  return { room, ti, seats: Array(PK.SEATS).fill(null), phase: 'waiting', deck: [], board: [], dealer: -1, toAct: -1,
     currentBet: 0, raises: 0, street: 0, timer: 0, botDelay: 0, waitTimer: 3, lastResult: null, log: [], handNo: 0 };
 }
 function newSeat(pid, name, isBot, stack, color = null) {
@@ -204,7 +267,6 @@ function bestHand(cards) {
   return best;
 }
 const handCat = (score) => Math.floor(score / 15 ** 5);
-
 function pkLog(t, txt) { t.log.push(txt); if (t.log.length > 8) t.log.shift(); }
 const pkInHand = (s) => !!s && s.inHand && !s.folded;
 const pkCanAct = (s) => pkInHand(s) && !s.allIn;
@@ -225,9 +287,7 @@ function pkNextSeat(t, from, pred) {
   return -1;
 }
 const pkNeeds = (t) => (s) => pkCanAct(s) && (!s.acted || s.bet < t.currentBet);
-
-function pkCleanup(room) {
-  const t = room.poker;
+function pkCleanup(t) {
   t.seats.forEach((s, i) => {
     if (!s) return;
     if (s.leaving) { t.seats[i] = null; return; }
@@ -238,11 +298,10 @@ function pkCleanup(room) {
     }
   });
 }
-function pkStartHand(room) {
-  const t = room.poker;
-  pkCleanup(room);
+function pkStartHand(t) {
+  pkCleanup(t);
   const ready = t.seats.filter((s) => s && s.stack > 0).length;
-  if (ready < 2) { t.phase = 'waiting'; emitPoker(room); return; }
+  if (ready < 2) { t.phase = 'waiting'; emitPoker(t); return; }
   t.deck = makeDeck(); t.board = []; t.street = 0; t.raises = 0; t.lastResult = null; t.handNo++;
   t.seats.forEach((s) => {
     if (!s) return;
@@ -259,46 +318,40 @@ function pkStartHand(room) {
   t.currentBet = PK.BB;
   t.phase = 'betting';
   pkLog(t, `── 新しいハンド (SB ${t.seats[sb].name} / BB ${t.seats[bb].name}) ──`);
-  pkAfter(room, bb);
+  pkAfter(t, bb);
 }
-function pkAfter(room, from) {
-  const t = room.poker;
+function pkAfter(t, from) {
   const alive = t.seats.filter(pkInHand);
-  if (alive.length === 1) return pkWinUncontested(room, alive[0]);
+  if (alive.length === 1) return pkWinUncontested(t, alive[0]);
   const pending = t.seats.filter(pkNeeds(t));
   const canAct = alive.filter((s) => !s.allIn);
-  if (pending.length === 0 || (canAct.length <= 1 && pending.every((s) => s.bet >= t.currentBet))) {
-    return pkNextStreet(room);
-  }
+  if (pending.length === 0 || (canAct.length <= 1 && pending.every((s) => s.bet >= t.currentBet))) return pkNextStreet(t);
   t.toAct = pkNextSeat(t, from, pkNeeds(t));
   t.timer = PK.ACT_TIME;
   t.botDelay = rnd(1, 2);
-  emitPoker(room);
+  emitPoker(t);
 }
-function pkNextStreet(room) {
-  const t = room.poker;
+function pkNextStreet(t) {
   t.seats.forEach((s) => { if (s) { s.bet = 0; s.acted = false; } });
   t.currentBet = 0; t.raises = 0; t.street++;
   if (t.street === 1) { t.board.push(t.deck.pop(), t.deck.pop(), t.deck.pop()); pkLog(t, 'フロップ'); }
   else if (t.street === 2) { t.board.push(t.deck.pop()); pkLog(t, 'ターン'); }
   else if (t.street === 3) { t.board.push(t.deck.pop()); pkLog(t, 'リバー'); }
-  if (t.street >= 4) return pkShowdown(room);
-  if (t.seats.filter(pkCanAct).length <= 1) return pkNextStreet(room); // 全員オールイン → 最後までめくる
+  if (t.street >= 4) return pkShowdown(t);
+  if (t.seats.filter(pkCanAct).length <= 1) return pkNextStreet(t);
   t.toAct = pkNextSeat(t, t.dealer, pkCanAct);
   t.timer = PK.ACT_TIME;
   t.botDelay = rnd(1, 2);
-  emitPoker(room);
+  emitPoker(t);
 }
-function pkWinUncontested(room, s) {
-  const t = room.poker;
+function pkWinUncontested(t, s) {
   const amount = pkPot(t);
   s.stack += amount;
   pkLog(t, `${s.name} が ${amount} を獲得（全員フォールド）`);
   t.lastResult = { showdown: false, winners: [{ name: s.name, amount, hand: '' }], hands: [] };
-  pkEndHand(room);
+  pkEndHand(t);
 }
-function pkShowdown(room) {
-  const t = room.poker;
+function pkShowdown(t) {
   const all = t.seats.filter((s) => s && s.inHand);
   const alive = t.seats.map((s, i) => ({ s, i })).filter((o) => pkInHand(o.s));
   alive.forEach((o) => { o.score = bestHand([...o.s.hole, ...t.board]); });
@@ -333,17 +386,13 @@ function pkShowdown(room) {
     hands: alive.map((o) => ({ seat: o.i, name: o.s.name, cards: o.s.hole, hand: HAND_NAMES[handCat(o.score)] })),
   };
   for (const w of t.lastResult.winners) pkLog(t, `🏆 ${w.name} が ${w.amount} を獲得（${w.hand}）`);
-  const big = t.lastResult.winners.find((w) => w.amount >= 3000);
-  if (big) announce(room, `♠ ${big.name} がポーカーで ${big.amount.toLocaleString()} チップ獲得！`);
-  pkEndHand(room);
+  const big = t.lastResult.winners.find((w) => w.amount >= 6000);
+  if (big) announce(t.room, `♠ ${big.name} がポーカーで ${big.amount.toLocaleString()}PC 獲得！`);
+  pkEndHand(t);
 }
-function pkEndHand(room) {
-  const t = room.poker;
-  t.phase = 'result'; t.toAct = -1; t.waitTimer = 6;
-  emitPoker(room);
-}
-function pkDo(room, i, action) {
-  const t = room.poker, s = t.seats[i];
+function pkEndHand(t) { t.phase = 'result'; t.toAct = -1; t.waitTimer = 6; emitPoker(t); }
+function pkDo(t, i, action) {
+  const s = t.seats[i];
   if (!s) return;
   const toCall = t.currentBet - s.bet;
   const raiseSize = t.street >= 2 ? PK.BB * 2 : PK.BB;
@@ -353,11 +402,7 @@ function pkDo(room, i, action) {
   switch (action) {
     case 'fold': s.folded = true; pkLog(t, `${s.name}: フォールド`); break;
     case 'check': pkLog(t, `${s.name}: チェック`); break;
-    case 'call': {
-      const a = pkPut(s, toCall);
-      pkLog(t, `${s.name}: コール ${a}${s.allIn ? '（オールイン）' : ''}`);
-      break;
-    }
+    case 'call': { const a = pkPut(s, toCall); pkLog(t, `${s.name}: コール ${a}${s.allIn ? '（オールイン）' : ''}`); break; }
     case 'raise': {
       pkPut(s, toCall + raiseSize);
       if (s.bet > t.currentBet) {
@@ -370,7 +415,7 @@ function pkDo(room, i, action) {
     default: return;
   }
   s.acted = true;
-  pkAfter(room, i);
+  pkAfter(t, i);
 }
 function pkBotDecide(t, s) {
   const toCall = t.currentBet - s.bet;
@@ -388,51 +433,46 @@ function pkBotDecide(t, s) {
   if (str > 0.78) return 'raise';
   return 'call';
 }
-function pkRemoveSeat(room, i) {
-  const t = room.poker, s = t.seats[i];
+function pkRemoveSeat(t, i) {
+  const s = t.seats[i];
   if (!s) return;
-  if (!s.isBot) { const p = room.players[s.pid]; if (p) { p.money += s.stack; sendMe(p); } }
+  if (!s.isBot) { const p = t.room.players[s.pid]; if (p) { p.pc += s.stack; sendMe(p); } }
   if (t.phase === 'betting' && s.inHand) {
-    // ハンド中はチップ計算のため席を残す
     s.stack = 0; s.leaving = true;
     if (!s.folded) {
       s.folded = true;
       pkLog(t, `${s.name} は降りて席を立った`);
-      if (t.toAct === i) return pkAfter(room, i);
+      if (t.toAct === i) return pkAfter(t, i);
       const alive = t.seats.filter(pkInHand);
-      if (alive.length === 1) return pkWinUncontested(room, alive[0]);
+      if (alive.length === 1) return pkWinUncontested(t, alive[0]);
     }
   } else {
     pkLog(t, `${s.name} が席を立った`);
     t.seats[i] = null;
   }
-  emitPoker(room);
+  emitPoker(t);
 }
-function pkTick(room) {
-  const t = room.poker;
+function pkTick(t) {
   if (t.phase === 'betting') {
     const s = t.seats[t.toAct];
-    if (!s || !pkCanAct(s)) return pkAfter(room, t.toAct);
-    if (s.isBot) {
-      if (--t.botDelay <= 0) pkDo(room, t.toAct, pkBotDecide(t, s));
-    } else if (--t.timer <= 0) {
-      pkDo(room, t.toAct, t.currentBet - s.bet > 0 ? 'fold' : 'check');
-    } else emitPoker(room);
+    if (!s || !pkCanAct(s)) return pkAfter(t, t.toAct);
+    if (s.isBot) { if (--t.botDelay <= 0) pkDo(t, t.toAct, pkBotDecide(t, s)); }
+    else if (--t.timer <= 0) pkDo(t, t.toAct, t.currentBet - s.bet > 0 ? 'fold' : 'check');
+    else emitPoker(t);
   } else {
     if (t.waitTimer > 0) t.waitTimer--;
     if (t.waitTimer <= 0) {
       const ready = t.seats.filter((s) => s && s.stack > 0 && !s.leaving).length;
-      if (ready >= 2) pkStartHand(room);
-      else if (t.phase !== 'waiting') { pkCleanup(room); t.phase = 'waiting'; emitPoker(room); }
+      if (ready >= 2) pkStartHand(t);
+      else if (t.phase !== 'waiting') { pkCleanup(t); t.phase = 'waiting'; emitPoker(t); }
     }
   }
 }
 function pkView(t, pid) {
   const mySeat = pkSeatOf(t, pid);
-  const shown = t.phase === 'result' && t.lastResult && t.lastResult.showdown
-    ? new Set(t.lastResult.hands.map((h) => h.seat)) : new Set();
+  const shown = t.phase === 'result' && t.lastResult && t.lastResult.showdown ? new Set(t.lastResult.hands.map((h) => h.seat)) : new Set();
   return {
-    phase: t.phase, handNo: t.handNo, board: t.board, pot: pkPot(t), currentBet: t.currentBet, toAct: t.toAct, dealer: t.dealer,
+    t: t.ti, phase: t.phase, handNo: t.handNo, board: t.board, pot: pkPot(t), currentBet: t.currentBet, toAct: t.toAct, dealer: t.dealer,
     timer: t.timer, mySeat, raiseSize: t.street >= 2 ? PK.BB * 2 : PK.BB, canRaise: t.raises < PK.MAX_RAISES,
     lastResult: t.lastResult, log: t.log, minBuyIn: PK.MIN_BUYIN,
     seats: t.seats.map((s, i) => s ? {
@@ -441,34 +481,35 @@ function pkView(t, pid) {
     } : null),
   };
 }
-function emitPoker(room) {
-  for (const pid in room.players) io.to(pid).emit('pkState', pkView(room.poker, pid));
-}
+function emitPoker(t) { for (const pid in t.room.players) io.to(pid).emit('pkState', pkView(t, pid)); }
+function pkSeatedAnywhere(room, pid) { return room.pokers.some((t) => pkSeatOf(t, pid) >= 0); }
 
 // ===== 接続 =====
 io.on('connection', (socket) => {
   let room = null, me = null;
   const toast = (msg) => socket.emit('toast', msg);
+  const pokerAt = (d) => { const ti = toInt(d?.t); return room.pokers[ti] || null; };
 
   socket.on('join', (data) => {
     if (me) return;
-    const name = String(data?.name || '').trim().slice(0, 12) || 'ななしの漂流者';
+    const name = String(data?.name || '').trim().slice(0, 12) || 'ななしのブタ';
     const code = String(data?.room || '').trim().slice(0, 12) || 'main';
     room = getRoom(code);
     const n = Object.keys(room.players).length;
     me = {
       id: socket.id, name, color: COLORS[n % COLORS.length],
-      x: rnd(-4, 4), z: 25 + rnd(-3, 3), ry: Math.PI,
-      money: START_MONEY, parts: {}, escaped: false,
-      fishAt: 0, slotAt: 0, bj: null,
+      x: rnd(-4, 4), z: 88 + rnd(-2, 2), ry: Math.PI,
+      money: START_MONEY, pc: 0, parts: {}, escaped: false, rod: 0, luckUntil: 0,
+      fishAt: 0, slotAt: 0, drinkAt: 0, bj: null, hl: null,
     };
     room.players[socket.id] = me;
     socket.join(code);
-    socket.emit('init', { id: socket.id, room: code, parts: GOAL_PARTS, players: Object.values(room.players).map(pub) });
+    socket.emit('init', { id: socket.id, room: code, parts: GOAL_PARTS, rods: RODS, drinks: DRINKS, racers: RACERS, rate: PC_PER_10YEN, players: Object.values(room.players).map(pub) });
     socket.to(code).emit('playerJoined', pub(me));
     sendMe(me);
-    emitRoulette(room);
-    socket.emit('pkState', pkView(room.poker, socket.id));
+    room.roulettes.forEach((_, ti) => emitRoulette(room, ti));
+    room.pokers.forEach((t) => socket.emit('pkState', pkView(t, socket.id)));
+    emitRace(room);
     announce(room, `🏝️ ${name} がカジノ島に流れ着いた`);
   });
 
@@ -476,15 +517,33 @@ io.on('connection', (socket) => {
     if (!me) return;
     const x = Number(d?.x), z = Number(d?.z), ry = Number(d?.ry);
     if (!Number.isFinite(x) || !Number.isFinite(z)) return;
-    me.x = Math.max(-120, Math.min(120, x));
-    me.z = Math.max(-120, Math.min(120, z));
+    me.x = Math.max(-200, Math.min(200, x));
+    me.z = Math.max(-200, Math.min(200, z));
     me.ry = Number.isFinite(ry) ? ry : 0;
   });
-
   socket.on('chat', (txt) => {
     if (!me) return;
     const text = String(txt || '').trim().slice(0, 80);
     if (text) io.to(room.code).emit('chat', { name: me.name, color: me.color, text });
+  });
+
+  // --- 両替所：10円 = 20PC ---
+  socket.on('exchange', (d) => {
+    if (!me) return;
+    if (dist(me, STATIONS.bank) > STATIONS.bank.r) return toast('両替所の窓口で両替できます');
+    let amt = toInt(d?.amount);
+    if (d?.dir === 'toPC') {
+      amt = Math.floor(amt / 10) * 10;
+      if (amt < 10 || amt > me.money) return toast('10円単位・所持金の範囲で両替できます');
+      me.money -= amt; me.pc += (amt / 10) * PC_PER_10YEN;
+      socket.emit('exchanged', { dir: 'toPC', yen: amt, pc: (amt / 10) * PC_PER_10YEN });
+    } else if (d?.dir === 'toYen') {
+      amt = Math.floor(amt / PC_PER_10YEN) * PC_PER_10YEN;
+      if (amt < PC_PER_10YEN || amt > me.pc) return toast(`${PC_PER_10YEN}PC単位・持っているPCの範囲で戻せます`);
+      me.pc -= amt; me.money += (amt / PC_PER_10YEN) * 10;
+      socket.emit('exchanged', { dir: 'toYen', yen: (amt / PC_PER_10YEN) * 10, pc: amt });
+    } else return;
+    sendMe(me);
   });
 
   // --- 釣り ---
@@ -493,45 +552,75 @@ io.on('connection', (socket) => {
     const now = Date.now();
     if (now - me.fishAt < 2000) return;
     me.fishAt = now;
-    if (dist(me, STATIONS.fishing) > STATIONS.fishing.r) return socket.emit('fishResult', { ok: false, msg: '釣り場から離れています' });
+    if (!STATIONS.fishing.some((s) => dist(me, s) < STATIONS.fishR)) return socket.emit('fishResult', { ok: false, msg: '釣り場から離れています' });
     const score = Math.max(0, Math.min(1, Number(d?.score) || 0));
     if (score < 0.25) return socket.emit('fishResult', { ok: false, msg: '逃げられた…' });
-    const f = weightedPick(FISH, FISH.map((x) => x.w * (1 + score * x.tier * 0.6)));
+    const boost = RODS[me.rod].boost;
+    const f = weightedPick(FISH, FISH.map((x) => x.w * (1 + score * x.tier * 0.6) * (1 + boost * x.tier * 0.3)));
     let value = rnd(f.min, f.max);
     const perfect = score >= 0.95;
     if (perfect) value = Math.round(value * 1.2);
+    const lucky = me.luckUntil > now;
+    if (lucky) value = Math.round(value * 1.1);
     me.money += value;
     sendMe(me);
-    socket.emit('fishResult', { ok: true, name: f.name, emoji: f.emoji, value, perfect });
+    socket.emit('fishResult', { ok: true, name: f.name, emoji: f.emoji, value, perfect, lucky });
     if (f.tier >= 4) announce(room, `🎣 ${me.name} が ${f.name} を釣り上げた！（¥${value.toLocaleString()}）`);
   });
 
-  // --- スロット ---
+  // --- 釣具屋 ---
+  socket.on('buyRod', (id) => {
+    if (!me) return;
+    const rod = RODS[toInt(id)];
+    if (!rod || rod.id <= me.rod) return;
+    if (dist(me, STATIONS.shop) > STATIONS.shop.r) return toast('釣具屋から離れています');
+    if (me.money < rod.price) return toast('お金が足りません');
+    me.money -= rod.price; me.rod = rod.id;
+    sendMe(me);
+    socket.emit('toast', `「${rod.name}」を手に入れた！ 珍しい魚が釣れやすくなった`);
+  });
+
+  // --- 酒場 ---
+  socket.on('drink', (id) => {
+    if (!me) return;
+    const dr = DRINKS.find((x) => x.id === id);
+    if (!dr) return;
+    const now = Date.now();
+    if (now - me.drinkAt < 4000) return;
+    if (dist(me, STATIONS.bar) > STATIONS.bar.r) return toast('カウンターで注文してね');
+    if (me.money < dr.price) return toast('お金が足りません');
+    me.drinkAt = now; me.money -= dr.price;
+    if (dr.luck) me.luckUntil = now + 180000;
+    sendMe(me);
+    io.to(room.code).emit('drank', { id: me.id, drink: dr.id, name: dr.name });
+  });
+
+  // --- スロット（PC） ---
   socket.on('slot', (d) => {
     if (!me) return;
     const now = Date.now();
     if (now - me.slotAt < 900) return;
-    const bet = validBet(me, d?.bet, 10);
-    if (!bet) return socket.emit('slotResult', { ok: false, msg: 'ベットは10円以上・所持金以内で' });
+    const bet = validPC(me, d?.bet, 20);
+    if (!bet) return socket.emit('slotResult', { ok: false, msg: 'ベットは20PC以上・持っているPC以内で（PCは両替所で）' });
     me.slotAt = now;
-    me.money -= bet;
+    me.pc -= bet;
     const reels = [0, 0, 0].map(() => weightedPick(SLOT, SLOT.map((x) => x.w)));
     let mult = 0, kind = 'はずれ';
     if (reels[0] === reels[1] && reels[1] === reels[2]) { mult = reels[0].m; kind = '3つそろい！'; }
     else {
       const pair = reels.find((r, i) => reels.indexOf(r) !== i);
       if (pair) {
-        if (pair.s === '💎' || pair.s === '7️⃣') { mult = 5; kind = `${pair.s}ペア！`; }
+        if (pair.s === 'coin' || pair.s === 'seven') { mult = 5; kind = 'ラッキーペア！'; }
         else { mult = 1; kind = 'ペア（払い戻し）'; }
       }
     }
     const win = bet * mult;
-    me.money += win;
-    socket.emit('slotResult', { ok: true, reels: reels.map((r) => r.s), mult, win, kind, money: me.money });
-    if (mult >= 50) announce(room, `🎰 ${me.name} がスロットで ${mult}倍！ ¥${win.toLocaleString()}！`);
+    me.pc += win;
+    socket.emit('slotResult', { ok: true, reels: reels.map((r) => r.s), mult, win, kind, pc: me.pc });
+    if (mult >= 50) announce(room, `🎰 ${me.name} がスロットで ${mult}倍！ ${win.toLocaleString()}PC！`);
   });
 
-  // --- ブラックジャック ---
+  // --- ブラックジャック（PC） ---
   function bjEmit() {
     const b = me.bj;
     if (!b) return;
@@ -540,31 +629,30 @@ io.on('connection', (socket) => {
       player: b.p, dealer: hide ? [b.d[0], null] : b.d,
       pv: bjVal(b.p), dv: hide ? bjVal([b.d[0]]) : bjVal(b.d),
       status: b.status, result: b.result, bet: b.bet, payout: b.payout,
-      canDouble: hide && b.p.length === 2 && me.money >= b.bet,
+      canDouble: hide && b.p.length === 2 && me.pc >= b.bet,
     });
   }
   function bjFinish() {
-    const b = me.bj;
-    const pv = bjVal(b.p);
+    const b = me.bj, pv = bjVal(b.p);
     if (pv > 21) { b.result = 'バースト… 負け'; b.payout = 0; }
     else {
       while (bjVal(b.d) < 17) b.d.push(b.deck.pop());
       const dv = bjVal(b.d);
       if (dv > 21 || pv > dv) { b.result = dv > 21 ? 'ディーラーがバースト！ 勝ち！' : '勝ち！'; b.payout = b.bet * 2; }
-      else if (pv === dv) { b.result = '引き分け'; b.payout = b.bet; }
+      else if (pv === dv) { b.result = '引き分け（プッシュ）'; b.payout = b.bet; }
       else { b.result = '負け…'; b.payout = 0; }
     }
     b.status = 'done';
-    me.money += b.payout;
+    me.pc += b.payout;
     sendMe(me);
     bjEmit();
   }
   socket.on('bjStart', (d) => {
     if (!me || (me.bj && me.bj.status === 'playing')) return;
-    const bet = validBet(me, d?.bet, 10);
-    if (!bet) return toast('ベットは10円以上・所持金以内で');
-    me.money -= bet;
-    const deck = makeDeck();
+    const bet = validPC(me, d?.bet, 20);
+    if (!bet) return toast('ベットは20PC以上・持っているPC以内で（PCは両替所で）');
+    me.pc -= bet;
+    const deck = [...makeDeck(), ...makeDeck(), ...makeDeck(), ...makeDeck()].sort(() => Math.random() - 0.5);
     const b = me.bj = { deck, bet, p: [deck.pop(), deck.pop()], d: [deck.pop(), deck.pop()], status: 'playing', result: '', payout: 0 };
     const pbj = bjVal(b.p) === 21, dbj = bjVal(b.d) === 21;
     if (pbj || dbj) {
@@ -572,8 +660,8 @@ io.on('connection', (socket) => {
       if (pbj && dbj) { b.result = '両者ブラックジャック 引き分け'; b.payout = bet; }
       else if (pbj) { b.result = 'ブラックジャック！'; b.payout = Math.floor(bet * 2.5); }
       else { b.result = 'ディーラーのブラックジャック…'; b.payout = 0; }
-      me.money += b.payout;
-      if (pbj && bet >= 2000) announce(room, `🃏 ${me.name} がブラックジャック！ ¥${b.payout.toLocaleString()}`);
+      me.pc += b.payout;
+      if (pbj && bet >= 4000) announce(room, `🃏 ${me.name} がブラックジャック！ ${b.payout.toLocaleString()}PC`);
     }
     sendMe(me);
     bjEmit();
@@ -587,60 +675,111 @@ io.on('connection', (socket) => {
   socket.on('bjStand', () => { if (me?.bj?.status === 'playing') bjFinish(); });
   socket.on('bjDouble', () => {
     const b = me?.bj;
-    if (!b || b.status !== 'playing' || b.p.length !== 2 || me.money < b.bet) return;
-    me.money -= b.bet; b.bet *= 2;
+    if (!b || b.status !== 'playing' || b.p.length !== 2 || me.pc < b.bet) return;
+    me.pc -= b.bet; b.bet *= 2;
     b.p.push(b.deck.pop());
     bjFinish();
   });
 
-  // --- ルーレット ---
+  // --- ハイ＆ロー（PC） ---
+  function hlEmit() {
+    const h = me.hl;
+    if (!h) return;
+    socket.emit('hlState', { card: h.card, pot: h.pot, bet: h.bet, status: h.status, streak: h.streak, last: h.last, ...hlOdds(h.card.r) });
+  }
+  const drawCard = () => ({ r: rnd(2, 14), s: rnd(0, 3) });
+  socket.on('hlStart', (d) => {
+    if (!me || (me.hl && me.hl.status === 'playing')) return;
+    const bet = validPC(me, d?.bet, 20);
+    if (!bet) return toast('ベットは20PC以上・持っているPC以内で（PCは両替所で）');
+    me.pc -= bet;
+    me.hl = { bet, pot: bet, card: drawCard(), status: 'playing', streak: 0, last: null };
+    sendMe(me); hlEmit();
+  });
+  socket.on('hlGuess', (g) => {
+    const h = me?.hl;
+    if (!h || h.status !== 'playing' || (g !== 'high' && g !== 'low')) return;
+    const { hiM, loM } = hlOdds(h.card.r), mult = g === 'high' ? hiM : loM;
+    if (!mult) return;
+    const next = drawCard();
+    const win = g === 'high' ? next.r > h.card.r : next.r < h.card.r;
+    h.last = { prev: h.card, next, guess: g, win };
+    if (win) { h.pot = Math.floor(h.pot * mult); h.streak++; h.card = next; }
+    else { h.status = 'lose'; h.pot = 0; h.card = next; }
+    hlEmit();
+  });
+  socket.on('hlTake', () => {
+    const h = me?.hl;
+    if (!h || h.status !== 'playing' || h.streak === 0) return;
+    me.pc += h.pot; h.status = 'done';
+    if (h.pot >= h.bet * 8 && h.pot >= 4000) announce(room, `🔼 ${me.name} がハイ＆ローで ${h.streak}連勝！ ${h.pot.toLocaleString()}PC`);
+    sendMe(me); hlEmit();
+  });
+
+  // --- ルーレット（PC・2台） ---
   socket.on('rlBet', (d) => {
     if (!me) return;
-    const rl = room.roulette;
+    const ti = toInt(d?.t), rl = room.roulettes[ti];
+    if (!rl) return;
     if (rl.phase !== 'bet') return toast('いまはベットできません');
     const type = String(d?.type);
     if (!RL_TYPES.includes(type)) return;
     const n = toInt(d?.n);
     if (type === 'num' && (n < 0 || n > 36)) return;
-    const amount = validBet(me, d?.amount, 10);
-    if (!amount) return toast('お金が足りません');
+    const amount = validPC(me, d?.amount, 10);
+    if (!amount) return toast('PCが足りません（PCは両替所で）');
     if (rl.bets.filter((b) => b.pid === me.id).length >= 60) return toast('これ以上ベットできません');
-    me.money -= amount;
+    me.pc -= amount;
     rl.bets.push({ pid: me.id, name: me.name, color: me.color, type, n: type === 'num' ? n : 0, amount });
     sendMe(me);
-    emitRoulette(room);
+    emitRoulette(room, ti);
   });
-  socket.on('rlClear', () => {
+  socket.on('rlClear', (d) => {
     if (!me) return;
-    const rl = room.roulette;
-    if (rl.phase !== 'bet') return;
-    const mine = rl.bets.filter((b) => b.pid === me.id);
-    me.money += mine.reduce((a, b) => a + b.amount, 0);
+    const ti = toInt(d?.t), rl = room.roulettes[ti];
+    if (!rl || rl.phase !== 'bet') return;
+    me.pc += rl.bets.filter((b) => b.pid === me.id).reduce((a, b) => a + b.amount, 0);
     rl.bets = rl.bets.filter((b) => b.pid !== me.id);
     sendMe(me);
-    emitRoulette(room);
+    emitRoulette(room, ti);
   });
 
-  // --- ポーカー ---
+  // --- ブタレース ---
+  socket.on('raceBet', (d) => {
+    if (!me) return;
+    const r = room.race;
+    if (r.phase !== 'bet') return toast('いまは投票できません');
+    const lane = toInt(d?.lane);
+    if (lane < 0 || lane >= RACERS.length) return;
+    const amount = validPC(me, d?.amount, 10);
+    if (!amount) return toast('PCが足りません（PCは両替所で）');
+    me.pc -= amount;
+    r.bets.push({ pid: me.id, name: me.name, color: me.color, lane, amount });
+    sendMe(me);
+    emitRace(room);
+  });
+
+  // --- ポーカー（PC・2台） ---
   socket.on('pkSit', (d) => {
     if (!me) return;
-    const t = room.poker;
-    if (pkSeatOf(t, me.id) >= 0) return;
-    const buy = validBet(me, d?.buyIn, PK.MIN_BUYIN);
-    if (!buy) return toast(`バイインは${PK.MIN_BUYIN}円以上・所持金以内で`);
+    const t = pokerAt(d);
+    if (!t || pkSeatedAnywhere(room, me.id)) return;
+    const buy = validPC(me, d?.buyIn, PK.MIN_BUYIN);
+    if (!buy) return toast(`バイインは${PK.MIN_BUYIN}PC以上・持っているPC以内で`);
     const i = t.seats.findIndex((s) => !s);
-    if (i < 0) return toast('満席です（CPUを外すと座れます）');
-    me.money -= buy;
+    if (i < 0) return toast('満席です（CPUを帰すと座れます）');
+    me.pc -= buy;
     t.seats[i] = newSeat(me.id, me.name, false, buy, me.color);
-    pkLog(t, `${me.name} が着席（${buy}チップ）`);
+    pkLog(t, `${me.name} が着席（${buy}PC）`);
     if (t.phase !== 'betting') t.waitTimer = Math.max(t.waitTimer, 2);
     sendMe(me);
-    emitPoker(room);
+    emitPoker(t);
   });
-  socket.on('pkLeave', () => { if (me) { const i = pkSeatOf(room.poker, me.id); if (i >= 0) pkRemoveSeat(room, i); } });
-  socket.on('pkAddBot', () => {
+  socket.on('pkLeave', (d) => { if (!me) return; const t = pokerAt(d); if (!t) return; const i = pkSeatOf(t, me.id); if (i >= 0) pkRemoveSeat(t, i); });
+  socket.on('pkAddBot', (d) => {
     if (!me) return;
-    const t = room.poker;
+    const t = pokerAt(d);
+    if (!t) return;
     const i = t.seats.findIndex((s) => !s);
     if (i < 0) return toast('満席です');
     const used = new Set(t.seats.filter(Boolean).map((s) => s.name));
@@ -648,28 +787,31 @@ io.on('connection', (socket) => {
     t.seats[i] = newSeat('bot_' + Math.random().toString(36).slice(2, 8), name, true, PK.BOT_STACK);
     pkLog(t, `CPU「${name}」が着席`);
     if (t.phase !== 'betting') t.waitTimer = Math.max(t.waitTimer, 2);
-    emitPoker(room);
+    emitPoker(t);
   });
-  socket.on('pkRemoveBots', () => {
+  socket.on('pkRemoveBots', (d) => {
     if (!me) return;
-    room.poker.seats.forEach((s, i) => { if (s && s.isBot) pkRemoveSeat(room, i); });
-    emitPoker(room);
+    const t = pokerAt(d);
+    if (!t) return;
+    t.seats.forEach((s, i) => { if (s && s.isBot) pkRemoveSeat(t, i); });
+    emitPoker(t);
   });
   socket.on('pkAct', (d) => {
     if (!me) return;
-    const t = room.poker;
+    const t = pokerAt(d);
+    if (!t) return;
     const i = pkSeatOf(t, me.id);
     if (i < 0 || t.phase !== 'betting' || t.toAct !== i) return;
-    pkDo(room, i, String(d?.action));
+    pkDo(t, i, String(d?.action));
   });
 
-  // --- 造船所・脱出 ---
+  // --- 造船所・脱出（円） ---
   socket.on('buyPart', (id) => {
     if (!me) return;
     const part = GOAL_PARTS.find((p) => p.id === id);
     if (!part || me.parts[id]) return;
     if (dist(me, STATIONS.shipyard) > STATIONS.shipyard.r) return toast('造船所から離れています');
-    if (me.money < part.price) return toast('お金が足りません');
+    if (me.money < part.price) return toast('お金（円）が足りません。PCは両替所で円に戻せます');
     me.money -= part.price;
     me.parts[id] = true;
     sendMe(me);
@@ -688,14 +830,13 @@ io.on('connection', (socket) => {
   });
   socket.on('restart', () => {
     if (!me || !me.escaped) return;
-    me.money = START_MONEY; me.parts = {}; me.escaped = false; me.bj = null;
+    Object.assign(me, { money: START_MONEY, pc: 0, parts: {}, escaped: false, rod: 0, luckUntil: 0, bj: null, hl: null });
     sendMe(me);
   });
 
   socket.on('disconnect', () => {
     if (!me) return;
-    const i = pkSeatOf(room.poker, me.id);
-    if (i >= 0) pkRemoveSeat(room, i);
+    room.pokers.forEach((t) => { const i = pkSeatOf(t, me.id); if (i >= 0) pkRemoveSeat(t, i); });
     delete room.players[me.id];
     io.to(room.code).emit('playerLeft', me.id);
     announce(room, `${me.name} が島を去った`);
@@ -706,15 +847,15 @@ io.on('connection', (socket) => {
 // ===== ループ =====
 setInterval(() => {
   for (const room of rooms.values()) {
-    rlTick(room);
-    pkTick(room);
+    room.roulettes.forEach((_, ti) => rlTick(room, ti));
+    room.pokers.forEach(pkTick);
+    raceTick(room);
     io.to(room.code).emit('board', Object.values(room.players).map((p) => ({
-      name: p.name, color: p.color, money: p.money, escaped: p.escaped,
+      name: p.name, color: p.color, money: p.money, pc: p.pc, escaped: p.escaped,
       parts: GOAL_PARTS.filter((g) => p.parts[g.id]).length,
     })));
   }
 }, 1000);
-
 setInterval(() => {
   for (const room of rooms.values()) {
     const st = {};
@@ -723,4 +864,4 @@ setInterval(() => {
   }
 }, 66);
 
-server.listen(PORT, () => console.log(`🎰 カジノ島サーバー起動: http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`🐷 カジノ島サーバー起動: http://localhost:${PORT}`));
