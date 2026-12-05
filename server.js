@@ -30,9 +30,9 @@ const STATIONS = {
   fishing: [{ x: 30, z: 121 }, { x: -30, z: 121 }],
   fishR: 9,
   shipyard: { x: -104, z: 0, r: 18 },
-  bank: { x: 27, z: 0, r: 14 },
-  shop: { x: 14, z: 32, r: 12 },
-  bar: { x: -37, z: 0, r: 16 },
+  bank: { x: 30, z: -15, r: 10 },
+  shop: { x: 14, z: 30, r: 12 },
+  bar: { x: -37, z: 20, r: 14 },
 };
 const RODS = [
   { id: 0, name: 'ふつうの竿', price: 0,    boost: 0 },
