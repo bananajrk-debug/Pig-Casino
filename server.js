@@ -124,7 +124,7 @@ function emitRoulette(room) {
     phase: rl.phase, timeLeft: rl.timeLeft,
     result: rl.phase === 'bet' ? null : rl.result,
     history: rl.history,
-    bets: rl.bets.map((b) => ({ pid: b.pid, name: b.name, type: b.type, n: b.n, amount: b.amount })),
+    bets: rl.bets.map((b) => ({ pid: b.pid, name: b.name, color: b.color, type: b.type, n: b.n, amount: b.amount })),
   });
 }
 function rlTick(room) {
@@ -162,10 +162,10 @@ const HAND_NAMES = ['ハイカード', 'ワンペア', 'ツーペア', 'スリ�
 
 function makePoker() {
   return { seats: Array(PK.SEATS).fill(null), phase: 'waiting', deck: [], board: [], dealer: -1, toAct: -1,
-    currentBet: 0, raises: 0, street: 0, timer: 0, botDelay: 0, waitTimer: 3, lastResult: null, log: [] };
+    currentBet: 0, raises: 0, street: 0, timer: 0, botDelay: 0, waitTimer: 3, lastResult: null, log: [], handNo: 0 };
 }
-function newSeat(pid, name, isBot, stack) {
-  return { pid, name, isBot, stack, hole: [], bet: 0, total: 0, inHand: false, folded: false, allIn: false, acted: false, leaving: false };
+function newSeat(pid, name, isBot, stack, color = null) {
+  return { pid, name, isBot, color, stack, hole: [], bet: 0, total: 0, inHand: false, folded: false, allIn: false, acted: false, leaving: false };
 }
 function eval5(cards) {
   const rs = cards.map((c) => c.r).sort((a, b) => b - a);
@@ -243,7 +243,7 @@ function pkStartHand(room) {
   pkCleanup(room);
   const ready = t.seats.filter((s) => s && s.stack > 0).length;
   if (ready < 2) { t.phase = 'waiting'; emitPoker(room); return; }
-  t.deck = makeDeck(); t.board = []; t.street = 0; t.raises = 0; t.lastResult = null;
+  t.deck = makeDeck(); t.board = []; t.street = 0; t.raises = 0; t.lastResult = null; t.handNo++;
   t.seats.forEach((s) => {
     if (!s) return;
     s.inHand = s.stack > 0; s.folded = false; s.allIn = false; s.acted = false; s.bet = 0; s.total = 0;
@@ -432,11 +432,11 @@ function pkView(t, pid) {
   const shown = t.phase === 'result' && t.lastResult && t.lastResult.showdown
     ? new Set(t.lastResult.hands.map((h) => h.seat)) : new Set();
   return {
-    phase: t.phase, board: t.board, pot: pkPot(t), currentBet: t.currentBet, toAct: t.toAct, dealer: t.dealer,
+    phase: t.phase, handNo: t.handNo, board: t.board, pot: pkPot(t), currentBet: t.currentBet, toAct: t.toAct, dealer: t.dealer,
     timer: t.timer, mySeat, raiseSize: t.street >= 2 ? PK.BB * 2 : PK.BB, canRaise: t.raises < PK.MAX_RAISES,
     lastResult: t.lastResult, log: t.log, minBuyIn: PK.MIN_BUYIN,
     seats: t.seats.map((s, i) => s ? {
-      name: s.name, isBot: s.isBot, stack: s.stack, bet: s.bet, folded: s.folded, allIn: s.allIn, inHand: s.inHand,
+      name: s.name, isBot: s.isBot, color: s.color, stack: s.stack, bet: s.bet, folded: s.folded, allIn: s.allIn, inHand: s.inHand,
       cards: s.inHand ? (i === mySeat || shown.has(i) ? s.hole : [null, null]) : [],
     } : null),
   };
@@ -606,7 +606,7 @@ io.on('connection', (socket) => {
     if (!amount) return toast('お金が足りません');
     if (rl.bets.filter((b) => b.pid === me.id).length >= 60) return toast('これ以上ベットできません');
     me.money -= amount;
-    rl.bets.push({ pid: me.id, name: me.name, type, n: type === 'num' ? n : 0, amount });
+    rl.bets.push({ pid: me.id, name: me.name, color: me.color, type, n: type === 'num' ? n : 0, amount });
     sendMe(me);
     emitRoulette(room);
   });
@@ -631,7 +631,7 @@ io.on('connection', (socket) => {
     const i = t.seats.findIndex((s) => !s);
     if (i < 0) return toast('満席です（CPUを外すと座れます）');
     me.money -= buy;
-    t.seats[i] = newSeat(me.id, me.name, false, buy);
+    t.seats[i] = newSeat(me.id, me.name, false, buy, me.color);
     pkLog(t, `${me.name} が着席（${buy}チップ）`);
     if (t.phase !== 'betting') t.waitTimer = Math.max(t.waitTimer, 2);
     sendMe(me);
