@@ -1,1 +1,1062 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>カジノ島からの脱出</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif; color: #fff; background: #000; user-select: none; }
+  canvas { display: block; }
+  .hidden { display: none !important; }
+  button { font-family: inherit; cursor: pointer; border: 2px solid #d4af37; background: linear-gradient(#3a2a10, #1e1405); color: #ffe9a8; padding: 6px 12px; border-radius: 8px; font-size: 14px; font-weight: bold; }
+  button:hover { filter: brightness(1.3); }
+  button:disabled { opacity: .4; cursor: default; filter: none; }
+  button.big { font-size: 18px; padding: 10px 26px; }
+  button.red { border-color: #ff6b6b; background: linear-gradient(#5a1515, #2a0808); color: #ffd0d0; }
+  button.green { border-color: #6bff8f; background: linear-gradient(#155a25, #082a10); color: #d0ffd8; }
+  input { font-family: inherit; font-size: 15px; padding: 6px 8px; border-radius: 6px; border: 2px solid #d4af37; background: #120c02; color: #fff; }
 
+  /* ログイン */
+  #login { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 50;
+    background: radial-gradient(circle at 50% 30%, rgba(80,30,90,.85), rgba(5,0,15,.95)); }
+  #login .box { width: min(520px, 92vw); padding: 28px; border: 3px solid #d4af37; border-radius: 18px; background: rgba(20,8,30,.92); text-align: center; box-shadow: 0 0 40px rgba(212,175,55,.4); }
+  #login h1 { margin: 0 0 4px; font-size: 34px; color: #ffd75e; text-shadow: 0 0 12px #ff3fa4; letter-spacing: 2px; }
+  #login p { color: #e8dcc0; line-height: 1.6; font-size: 14px; }
+  #login input { width: 100%; margin: 6px 0; }
+  #login .keys { text-align: left; font-size: 13px; background: rgba(0,0,0,.35); padding: 10px 14px; border-radius: 10px; color: #cfc3a6; }
+
+  /* HUD */
+  #hud { position: fixed; top: 12px; left: 12px; padding: 12px 16px; background: rgba(15,5,25,.75); border: 2px solid #d4af37; border-radius: 12px; min-width: 240px; z-index: 10; }
+  #money { font-size: 28px; font-weight: bold; color: #ffd75e; }
+  #goalBar { height: 10px; background: #333; border-radius: 5px; overflow: hidden; margin: 6px 0 4px; }
+  #goalFill { height: 100%; width: 0; background: linear-gradient(90deg, #39d0ff, #6bff8f); transition: width .4s; }
+  #goalText { font-size: 12px; color: #cfc3a6; }
+  #roomTag { font-size: 11px; color: #a89; margin-top: 4px; }
+  #board { position: fixed; top: 12px; right: 12px; padding: 10px 14px; background: rgba(15,5,25,.7); border: 2px solid #8a6d1e; border-radius: 12px; font-size: 13px; min-width: 200px; z-index: 10; }
+  #board h3 { margin: 0 0 6px; font-size: 13px; color: #ffd75e; }
+  #board .row { display: flex; justify-content: space-between; gap: 10px; padding: 1px 0; }
+  #prompt { position: fixed; bottom: 22%; left: 50%; transform: translateX(-50%); padding: 10px 22px; background: rgba(0,0,0,.7); border: 2px solid #ffd75e; border-radius: 30px; font-size: 18px; font-weight: bold; z-index: 10; }
+  #announce { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; z-index: 20; pointer-events: none; }
+  #announce div { background: rgba(60,10,70,.85); border: 1px solid #ff8ad8; padding: 6px 16px; border-radius: 20px; font-size: 14px; animation: fadeout 6s forwards; }
+  @keyframes fadeout { 0%,80% { opacity: 1; } 100% { opacity: 0; } }
+  #toast { position: fixed; bottom: 12%; left: 50%; transform: translateX(-50%); background: rgba(150,20,20,.9); padding: 8px 18px; border-radius: 8px; font-size: 15px; z-index: 60; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #chat { position: fixed; left: 12px; bottom: 12px; width: 330px; z-index: 10; }
+  #chatLog { max-height: 150px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; font-size: 13px; text-shadow: 0 1px 2px #000, 0 0 4px #000; }
+  #chatInput { width: 100%; margin-top: 4px; opacity: .55; }
+  #chatInput:focus { opacity: 1; }
+  #help { position: fixed; right: 12px; bottom: 12px; font-size: 12px; color: #fff; text-shadow: 0 1px 3px #000; text-align: right; z-index: 10; line-height: 1.6; }
+
+  /* パネル */
+  #panel { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(760px, 96vw); max-height: 90vh; overflow-y: auto;
+    background: rgba(18,8,28,.96); border: 3px solid #d4af37; border-radius: 16px; padding: 18px 22px; z-index: 30; box-shadow: 0 0 50px rgba(0,0,0,.8); }
+  #panelClose { position: absolute; top: 10px; right: 10px; padding: 2px 10px; }
+  #panel h2 { margin: 0 0 4px; color: #ffd75e; }
+  #panel .sub { margin: 0 0 12px; color: #bba; font-size: 13px; }
+  .btns { display: flex; gap: 8px; justify-content: center; margin: 12px 0; flex-wrap: wrap; }
+  .betrow { display: flex; gap: 6px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+  .betrow input { width: 110px; }
+  .result { text-align: center; font-size: 22px; font-weight: bold; color: #ffd75e; min-height: 30px; margin-top: 8px; }
+
+  .cards { display: flex; gap: 6px; min-height: 84px; justify-content: center; margin: 6px 0 12px; }
+  .card { width: 56px; height: 80px; background: #fff; color: #111; border-radius: 7px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: bold; font-size: 22px; box-shadow: 0 2px 6px rgba(0,0,0,.6); animation: deal .25s ease-out; }
+  .card .s { font-size: 24px; line-height: 1; }
+  .card.redc { color: #d01818; }
+  .card.back { background: repeating-linear-gradient(45deg, #8b1030, #8b1030 6px, #b52048 6px, #b52048 12px); border: 3px solid #fff; }
+  .card.sm { width: 34px; height: 48px; font-size: 14px; }
+  .card.sm .s { font-size: 15px; }
+  @keyframes deal { from { transform: translateY(-20px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .bj-area { background: radial-gradient(#1d6b3a, #0d3a1d); border: 4px solid #6b4314; border-radius: 16px; padding: 10px; text-align: center; }
+
+  /* スロット */
+  .reels { display: flex; gap: 10px; justify-content: center; margin: 10px 0; padding: 16px; background: linear-gradient(#2a0838, #12021a); border: 4px solid #d4af37; border-radius: 14px; }
+  .reel { width: 100px; height: 100px; background: #fff; border-radius: 10px; font-size: 62px; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 14px rgba(0,0,0,.5); }
+  .reel.spin { filter: blur(1.5px); }
+  .paytable { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 14px; font-size: 13px; color: #ddc; background: rgba(0,0,0,.3); border-radius: 10px; padding: 8px 12px; }
+
+  /* ルーレット */
+  .rl-top { display: flex; gap: 16px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  .rl-phase { font-size: 20px; font-weight: bold; color: #ffd75e; }
+  .rl-board { display: grid; grid-template-columns: 44px repeat(12, 1fr); gap: 3px; margin-top: 10px; }
+  .rl-board button { padding: 8px 0; font-size: 13px; border-radius: 4px; border-width: 1px; position: relative; color: #fff; }
+  .rl-board .n-red { background: #b51a1a; }
+  .rl-board .n-black { background: #1b1b1b; }
+  .rl-board .n-zero { background: #137a32; grid-row: span 3; }
+  .rl-out { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-top: 3px; }
+  .rl-out button { font-size: 13px; padding: 7px 0; border-width: 1px; }
+  .chipmark { position: absolute; top: -6px; right: -4px; background: #ffd75e; color: #000; font-size: 10px; border-radius: 10px; padding: 0 4px; }
+  .chips { display: flex; gap: 6px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+  .chips button { border-radius: 50%; width: 50px; height: 50px; padding: 0; font-size: 12px; }
+  .chips button.sel { box-shadow: 0 0 0 3px #fff, 0 0 14px #ffd75e; }
+  .hist { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+  .hist span { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: bold; }
+
+  /* ポーカー */
+  .pk-table { position: relative; height: 330px; margin: 6px 0; }
+  .pk-felt { position: absolute; left: 12%; right: 12%; top: 16%; bottom: 16%; border-radius: 50%; background: radial-gradient(#1d7a42, #0b3d1f); border: 8px solid #6b4314; box-shadow: inset 0 0 30px rgba(0,0,0,.6); }
+  .pk-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; }
+  .pk-center .cards { min-height: 50px; margin: 4px 0; }
+  .pk-seat { position: absolute; transform: translate(-50%, -50%); width: 128px; text-align: center; background: rgba(0,0,0,.75); border: 2px solid #555; border-radius: 10px; padding: 4px; font-size: 12px; }
+  .pk-seat.turn { border-color: #ffd75e; box-shadow: 0 0 14px #ffd75e; }
+  .pk-seat.mine { border-color: #39d0ff; }
+  .pk-seat.fold { opacity: .45; }
+  .pk-seat .cards { min-height: 0; margin: 2px 0; gap: 3px; }
+  .pk-seat .nm { font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pk-seat .bet { color: #ffd75e; }
+  .pk-empty { opacity: .35; border-style: dashed; padding: 14px 4px; }
+  .pk-log { font-size: 12px; color: #ccb; background: rgba(0,0,0,.35); padding: 6px 10px; border-radius: 8px; max-height: 120px; overflow: hidden; }
+  .dealer-btn { display: inline-block; background: #fff; color: #000; border-radius: 50%; width: 16px; height: 16px; font-size: 10px; line-height: 16px; margin-left: 3px; }
+
+  /* 釣り */
+  .fish-area { text-align: center; padding: 10px; }
+  .fish-bar { position: relative; height: 34px; background: #2a3a4a; border: 3px solid #fff; border-radius: 17px; overflow: hidden; margin: 18px auto; width: 90%; }
+  .fish-zone { position: absolute; top: 0; bottom: 0; background: rgba(80,220,110,.8); }
+  .fish-perfect { position: absolute; top: 0; bottom: 0; background: #ffd75e; }
+  .fish-marker { position: absolute; top: -4px; bottom: -4px; width: 6px; background: #ff3355; box-shadow: 0 0 8px #ff3355; }
+  .bigemoji { font-size: 70px; }
+
+  /* 造船所 */
+  .parts { display: grid; gap: 8px; }
+  .part { display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,.06); padding: 10px 14px; border-radius: 10px; border: 1px solid #554; }
+  .part.owned { border-color: #6bff8f; background: rgba(60,200,100,.12); }
+
+  #victory { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 40; background: rgba(0,0,0,.45); }
+  #victory .box { text-align: center; padding: 30px 40px; background: rgba(10,30,60,.95); border: 3px solid #6bd8ff; border-radius: 20px; }
+  #victory h1 { font-size: 44px; margin: 0; color: #ffd75e; }
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="box">
+    <h1>🎰 カジノ島からの脱出</h1>
+    <p>流れ着いたのは、カジノしかない島。<br>
+      <b>釣りで元手を稼ぎ</b>、カジノで増やして、<br><b>船の部品（合計 ¥50,000）</b>を買いそろえて脱出しよう！</p>
+    <input id="nameInput" maxlength="12" placeholder="なまえ">
+    <input id="roomInput" maxlength="12" placeholder="合言葉（空欄なら みんなの島）">
+    <div class="keys">
+      WASD / 矢印：移動　Shift：ダッシュ<br>
+      マウスドラッグ：視点　ホイール：ズーム<br>
+      E：遊ぶ・話す　Esc：閉じる　Enter：チャット
+    </div>
+    <div class="btns"><button class="big" id="startBtn">島に上陸する</button></div>
+  </div>
+</div>
+
+<div id="hud" class="hidden">
+  <div style="font-size:12px;color:#cfc3a6">所持金</div>
+  <div id="money">¥0</div>
+  <div id="goalBar"><div id="goalFill"></div></div>
+  <div id="goalText">船の部品 0/6</div>
+  <div id="roomTag"></div>
+</div>
+<div id="board" class="hidden"></div>
+<div id="prompt" class="hidden"></div>
+<div id="announce"></div>
+<div id="toast"></div>
+<div id="chat" class="hidden"><div id="chatLog"></div><input id="chatInput" maxlength="80" placeholder="Enterでチャット"></div>
+<div id="help" class="hidden">🎣 釣り場（南東の桟橋）で元手を稼ごう<br>⚓ 造船所（西）で部品を買って脱出</div>
+
+<div id="panel" class="hidden"><button id="panelClose">✕</button><div id="panelBody"></div></div>
+
+<div id="victory" class="hidden">
+  <div class="box">
+    <h1>🚢 脱出成功！</h1>
+    <p id="victoryText" style="font-size:18px"></p>
+    <div class="btns"><button id="victoryClose">島をながめる</button></div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const socket = io();
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => '¥' + Math.floor(n).toLocaleString();
+const SUITS = ['♠', '♥', '♦', '♣'];
+const RANKS = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
+const RED_NUMS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+const WHEEL = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
+const numColor = (n) => (n === 0 ? '#137a32' : RED_NUMS.has(n) ? '#b51a1a' : '#1b1b1b');
+
+// ステーション（サーバーの STATIONS と座標を合わせる）
+const ST = {
+  blackjack: { x: -14, z: -8,  r: 6, label: '🃏 ブラックジャック' },
+  roulette:  { x: 0,   z: -16, r: 6, label: '🎡 ルーレット' },
+  slots:     { x: 14,  z: -7,  r: 6, label: '🎰 スロット' },
+  poker:     { x: 0,   z: -2,  r: 7, label: '♠ ポーカー' },
+  fishing:   { x: 25,  z: 73,  r: 6, label: '🎣 釣り場' },
+  shipyard:  { x: -46, z: 16,  r: 9, label: '⚓ 造船所' },
+};
+const ISLAND_R = 58;
+const WALK_RECTS = [{ x1: 23, x2: 27, z1: 48, z2: 76 }, { x1: -68, x2: -50, z1: 16, z2: 20 }];
+const circleCols = [];
+const rectCols = [];
+
+// =====================================================
+//  Three.js セットアップ
+// =====================================================
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x86cdf2);
+scene.fog = new THREE.Fog(0x86cdf2, 140, 360);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 700);
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x5a7a4a, 1.2));
+const sun = new THREE.DirectionalLight(0xfff4e0, 2.4);
+sun.position.set(70, 110, 50);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, far: 320 });
+scene.add(sun);
+
+const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, ...o });
+function shadow(m) { m.castShadow = true; m.receiveShadow = true; return m; }
+function box(w, h, d, c, x, y, z, parent = scene, o) {
+  const m = shadow(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c, o)));
+  m.position.set(x, y, z); parent.add(m); return m;
+}
+function cyl(rt, rb, h, c, x, y, z, parent = scene, seg = 20, o) {
+  const m = shadow(new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat(c, o)));
+  m.position.set(x, y, z); parent.add(m); return m;
+}
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function makeLabel(text, color = '#fff', scale = 1, bg = 'rgba(0,0,0,0.55)') {
+  const tex = canvasTex(512, 128, (g, w, h) => {
+    g.font = 'bold 56px sans-serif';
+    const tw = Math.min(w - 10, g.measureText(text).width + 50);
+    g.fillStyle = bg;
+    g.beginPath(); g.roundRect((w - tw) / 2, 18, tw, 92, 40); g.fill();
+    g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, w / 2, 66, w - 40);
+  });
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sp.scale.set(4 * scale, 1 * scale, 1);
+  return sp;
+}
+
+// ---------- 海 ----------
+const seaGeo = new THREE.PlaneGeometry(700, 700, 90, 90);
+seaGeo.rotateX(-Math.PI / 2);
+const sea = new THREE.Mesh(seaGeo, mat(0x1e8bd0, { roughness: 0.25, metalness: 0.15, transparent: true, opacity: 0.9 }));
+sea.position.y = -0.4; sea.receiveShadow = true; scene.add(sea);
+function updateSea(t) {
+  const p = seaGeo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i);
+    p.setY(i, Math.sin(x * 0.06 + t) * 0.25 + Math.cos(z * 0.08 + t * 1.3) * 0.2);
+  }
+  p.needsUpdate = true; seaGeo.computeVertexNormals();
+}
+
+// ---------- 島 ----------
+const sand = shadow(new THREE.Mesh(new THREE.CylinderGeometry(62, 68, 4, 64), mat(0xf0dca0)));
+sand.position.y = -2; scene.add(sand);
+const grass = shadow(new THREE.Mesh(new THREE.CylinderGeometry(50, 52, 0.3, 64), mat(0x5fb85a)));
+grass.position.y = 0.02; scene.add(grass);
+// 石畳の道
+const roadMat = mat(0xd8cbb0);
+function road(x, z, w, d, rot = 0) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), roadMat); m.rotation.x = -Math.PI / 2; m.rotation.z = rot; m.position.set(x, 0.19, z); m.receiveShadow = true; scene.add(m); }
+road(0, 18, 8, 30);
+road(13, 40, 6, 46, 0.55);
+road(-30, 14, 6, 34, Math.PI / 2 + 0.2);
+
+// ---------- カジノの建物 ----------
+const casino = new THREE.Group(); casino.position.set(0, 0, -40); scene.add(casino);
+box(56, 16, 18, 0xf6e8cc, 0, 8, 0, casino);
+box(58, 1.6, 20, 0xc9a227, 0, 16.6, 0, casino, { metalness: 0.6, roughness: 0.3 });
+box(20, 6, 22, 0xd0b060, 0, 19, 0, casino, { metalness: 0.5, roughness: 0.4 });
+const dome = shadow(new THREE.Mesh(new THREE.SphereGeometry(7, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xffd75e, { metalness: 0.7, roughness: 0.25 })));
+dome.position.set(0, 22, 0); casino.add(dome);
+for (let x = -24; x <= 24; x += 8) cyl(0.7, 0.8, 15, 0xfff4dd, x, 7.5, 9.6, casino);
+box(10, 8, 0.5, 0x2a0a20, 0, 4, 9.1, casino);
+const signTex = canvasTex(1024, 192, (g, w, h) => {
+  g.fillStyle = '#1a0420'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#ff3fa4'; g.lineWidth = 10; g.strokeRect(8, 8, w - 16, h - 16);
+  g.font = 'bold 110px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = '#ff3fa4'; g.shadowBlur = 30; g.fillStyle = '#ffe36e';
+  g.fillText('★ CASINO ISLAND ★', w / 2, h / 2 + 4);
+});
+const sign = new THREE.Mesh(new THREE.PlaneGeometry(30, 5.6), new THREE.MeshBasicMaterial({ map: signTex }));
+sign.position.set(0, 12, 9.4); casino.add(sign);
+rectCols.push({ x1: -28, x2: 28, z1: -49, z2: -31 });
+// 赤じゅうたん
+const carpet = new THREE.Mesh(new THREE.PlaneGeometry(46, 32), mat(0x9a1530, { roughness: 1 }));
+carpet.rotation.x = -Math.PI / 2; carpet.position.set(0, 0.2, -11); carpet.receiveShadow = true; scene.add(carpet);
+// 街灯（ネオン柱）
+for (const [x, z] of [[-24, 4], [24, 4], [-24, -26], [24, -26]]) {
+  cyl(0.25, 0.3, 6, 0x333333, x, 3, z);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff7ad8 }));
+  bulb.position.set(x, 6.3, z); scene.add(bulb);
+  circleCols.push({ x, z, r: 0.4 });
+}
+
+// ---------- キャラクター ----------
+function makeChar(color, opts = {}) {
+  const g = new THREE.Group();
+  const body = cyl(0.45, 0.55, 1.2, color, 0, 1.1, 0, g, 12);
+  const head = shadow(new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), mat(0xffdcb8)));
+  head.position.y = 2.05; g.add(head);
+  for (const sx of [-0.15, 0.15]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), mat(0x111111));
+    eye.position.set(sx, 2.1, 0.38); g.add(eye);
+  }
+  const hat = cyl(0.3, 0.45, 0.35, opts.hat ?? color, 0, 2.5, 0, g, 12);
+  cyl(0.65, 0.65, 0.06, opts.hat ?? color, 0, 2.34, 0, g, 16);
+  const legs = [];
+  for (const sx of [-0.2, 0.2]) {
+    const pivot = new THREE.Group(); pivot.position.set(sx, 0.55, 0); g.add(pivot);
+    box(0.24, 0.55, 0.28, 0x333344, 0, -0.27, 0, pivot);
+    legs.push(pivot);
+  }
+  g.userData = { legs, body, hat };
+  return g;
+}
+function addNPC(x, z, ry, color, hat) { const n = makeChar(color, { hat }); n.position.set(x, 0, z); n.rotation.y = ry; scene.add(n); return n; }
+
+// ---------- ブラックジャック台 ----------
+{
+  const s = ST.blackjack;
+  cyl(3, 3, 1, 0x6b4314, s.x, 0.5, s.z);
+  const top = cyl(2.7, 2.7, 0.08, 0x1d7a42, s.x, 1.03, s.z, scene, 32, { roughness: 1 });
+  for (let i = 0; i < 5; i++) {
+    const a = Math.PI * 0.2 + i * 0.15 * Math.PI;
+    cyl(0.18, 0.18, 0.15, [0xff4444, 0x4488ff, 0x222222, 0x44cc66, 0xffffff][i], s.x + Math.cos(a) * 1.6, 1.12, s.z + Math.sin(a) * 1.6, scene, 12);
+  }
+  addNPC(s.x, s.z - 3.6, 0, 0x111111, 0xaa1122);
+  circleCols.push({ x: s.x, z: s.z, r: 3 }, { x: s.x, z: s.z - 3.6, r: 0.6 });
+}
+// ---------- ルーレット台 ----------
+let rlWheel3D;
+{
+  const s = ST.roulette;
+  box(6, 1, 3.5, 0x6b4314, s.x, 0.5, s.z);
+  box(5.6, 0.08, 3.1, 0x1d7a42, s.x, 1.04, s.z, scene, { roughness: 1 });
+  const wheelTex = canvasTex(512, 512, (g, w) => drawWheel(g, w, 0, null));
+  rlWheel3D = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.3, 48), [mat(0x5a3510), mat(0xffffff, { map: wheelTex, roughness: 0.4 }), mat(0x5a3510)]);
+  rlWheel3D.position.set(s.x + 1.6, 1.2, s.z); shadow(rlWheel3D); scene.add(rlWheel3D);
+  addNPC(s.x, s.z - 2.8, 0, 0x111111, 0xaa1122);
+  rectCols.push({ x1: s.x - 3, x2: s.x + 3, z1: s.z - 1.75, z2: s.z + 1.75 });
+  circleCols.push({ x: s.x, z: s.z - 2.8, r: 0.6 });
+}
+// ---------- スロットマシン ----------
+const slotScreens = [];
+for (const [i, x] of [10, 14, 18].entries()) {
+  const z = -10;
+  const c = [0xb0103a, 0x5a1aa0, 0x1060b0][i];
+  box(1.8, 3.2, 1.3, c, x, 1.6, z, scene, { metalness: 0.4, roughness: 0.4 });
+  box(1.9, 0.5, 1.4, 0xd4af37, x, 3.4, z, scene, { metalness: 0.7, roughness: 0.3 });
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.8), new THREE.MeshBasicMaterial({ map: canvasTex(256, 128, (g) => { g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 128); g.font = '72px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('7 7 7', 128, 68); }) }));
+  scr.position.set(x, 2.3, z + 0.66); scene.add(scr); slotScreens.push(scr);
+  cyl(0.06, 0.06, 1, 0xcccccc, x + 1.05, 2.2, z);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), mat(0xff2222)); knob.position.set(x + 1.05, 2.75, z); scene.add(knob);
+  rectCols.push({ x1: x - 0.9, x2: x + 0.9, z1: z - 0.65, z2: z + 0.65 });
+}
+// ---------- ポーカー台 ----------
+{
+  const s = ST.poker;
+  const base = cyl(3.2, 3.2, 1, 0x6b4314, s.x, 0.5, s.z, scene, 32); base.scale.x = 1.4;
+  const felt = cyl(2.9, 2.9, 0.08, 0x1d7a42, s.x, 1.03, s.z, scene, 32, { roughness: 1 }); felt.scale.x = 1.4;
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    box(0.8, 0.9, 0.8, 0x8a1c2c, s.x + Math.cos(a) * 5.6, 0.45, s.z + Math.sin(a) * 4.2);
+  }
+  rectCols.push({ x1: s.x - 4.4, x2: s.x + 4.4, z1: s.z - 3.1, z2: s.z + 3.1 });
+}
+// ---------- 釣り桟橋 ----------
+{
+  box(4, 0.4, 28, 0x8a5a2b, 25, 0.05, 62);
+  for (let z = 50; z <= 76; z += 4) for (const x of [23.2, 26.8]) cyl(0.2, 0.2, 3, 0x5a3a1a, x, -1, z);
+  const rod = cyl(0.05, 0.05, 3, 0x333333, 26.5, 1.4, 75.5); rod.rotation.x = -0.6;
+  addNPC(22.5, 52, Math.PI * 0.75, 0x2f6fb0, 0xf0d070);
+}
+const bobber = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 8), mat(0xff2222));
+bobber.position.set(25, 0, 82); bobber.visible = false; scene.add(bobber);
+// ---------- 造船所 ----------
+{
+  const shed = new THREE.Group(); shed.position.set(-44, 0, 8); scene.add(shed);
+  box(8, 5, 6, 0x8a5a2b, 0, 2.5, 0, shed);
+  const roof = shadow(new THREE.Mesh(new THREE.ConeGeometry(6.2, 3, 4), mat(0x6a2a1a)));
+  roof.position.y = 6.5; roof.rotation.y = Math.PI / 4; roof.scale.z = 0.8; shed.add(roof);
+  box(2, 3, 0.2, 0x3a2010, 0, 1.5, 3.05, shed);
+  rectCols.push({ x1: -48, x2: -40, z1: 5, z2: 11 });
+  box(18, 0.4, 4, 0x8a5a2b, -59, 0.05, 18);
+  for (let x = -66; x <= -52; x += 4) for (const z of [16.2, 19.8]) cyl(0.2, 0.2, 3, 0x5a3a1a, x, -1, z);
+  addNPC(-48, 14, Math.PI * 0.4, 0xc06020, 0x333333);
+  circleCols.push({ x: -48, z: 14, r: 0.6 });
+  // 木材の山
+  for (let i = 0; i < 4; i++) { const l = cyl(0.35, 0.35, 4, 0x9a6a3a, -40, 0.4 + i * 0.1, 15 + i * 0.75, scene, 10); l.rotation.z = Math.PI / 2; }
+  circleCols.push({ x: -40, z: 16, r: 2 });
+}
+// ---------- ステーションの看板 ----------
+for (const k in ST) {
+  const s = ST[k];
+  const lb = makeLabel(s.label, '#ffe36e', 1.4);
+  const off = { slots: [0, -3], fishing: [0, 3], shipyard: [2, -8] }[k] || [0, 0];
+  lb.position.set(s.x + off[0], k === 'shipyard' ? 9.5 : 5.2, s.z + off[1]);
+  scene.add(lb);
+}
+// ---------- ヤシの木・岩 ----------
+let seed = 7;
+const srand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+function nearAny(x, z) {
+  for (const k in ST) if (Math.hypot(x - ST[k].x, z - ST[k].z) < 11) return true;
+  if (Math.abs(x) < 30 && z < 12 && z > -52) return true; // カジノ周辺
+  if (Math.abs(x) < 7 && z > 5) return true; // 中央の道
+  if (x > 8 && x < 32 && z > 22) return true; // 桟橋への道
+  if (x < -18 && z > 4 && z < 24) return true; // 造船所への道
+  return false;
+}
+let placed = 0;
+for (let tries = 0; tries < 400 && placed < 34; tries++) {
+  const a = srand() * Math.PI * 2, r = 14 + srand() * 42;
+  const x = Math.cos(a) * r, z = Math.sin(a) * r;
+  if (nearAny(x, z)) continue;
+  const palm = new THREE.Group(); palm.position.set(x, 0, z); palm.rotation.y = srand() * 6; scene.add(palm);
+  const h = 6 + srand() * 3;
+  for (let i = 0; i < 6; i++) cyl(0.32 - i * 0.03, 0.36 - i * 0.03, h / 6, 0x8a6a3a, i * 0.12, h / 12 + (i * h) / 6, 0, palm, 8);
+  for (let i = 0; i < 7; i++) {
+    const leaf = box(0.6, 0.1, 3.6, 0x2e9a3e, 0.7, h, 0, palm);
+    leaf.geometry.translate(0, 0, 1.8);
+    leaf.rotation.set(0.45, (i / 7) * Math.PI * 2, 0);
+  }
+  circleCols.push({ x, z, r: 0.5 });
+  placed++;
+}
+for (let i = 0; i < 14; i++) {
+  const a = srand() * Math.PI * 2, r = 54 + srand() * 6;
+  const rock = shadow(new THREE.Mesh(new THREE.DodecahedronGeometry(1 + srand() * 1.5), mat(0x8a8580)));
+  rock.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+  if (Math.hypot(rock.position.x - 25, rock.position.z - 56) < 8 || Math.hypot(rock.position.x + 56, rock.position.z - 18) < 8) continue;
+  scene.add(rock);
+}
+
+// ---------- 自分の船 ----------
+const myShip = new THREE.Group(); myShip.position.set(-74, 0, 18); scene.add(myShip);
+let shipSailing = false;
+function buildShip(parts) {
+  while (myShip.children.length) myShip.remove(myShip.children[0]);
+  const n = PARTS.filter((p) => parts[p.id]).length;
+  if (parts.hull) {
+    box(11, 2, 4.4, 0x7a4a22, 0, 0.6, 0, myShip);
+    box(10.6, 0.25, 4, 0xc8a070, 0, 1.7, 0, myShip);
+    const bow = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.01, 2.2, 3.2, 4), mat(0x7a4a22)));
+    bow.rotation.z = Math.PI / 2; bow.rotation.x = Math.PI / 4; bow.scale.set(1, 1, 0.9); bow.position.set(-7, 0.7, 0); myShip.add(bow);
+    box(0.3, 0.6, 4.4, 0x5a3010, 5.4, 2, 0, myShip);
+  } else {
+    // 建造中の骨組み
+    for (let x = -5; x <= 5; x += 2.5) { const rib = box(0.25, 2.5, 0.25, 0xb08050, x, 0.9, 0, myShip); for (const z of [-2, 2]) box(0.25, 2, 0.25, 0xb08050, x, 0.6, z, myShip); }
+    box(11, 0.25, 0.25, 0xb08050, 0, 0.1, 0, myShip);
+  }
+  if (parts.sail) {
+    cyl(0.18, 0.22, 10, 0x6a4020, -0.5, 6.5, 0, myShip, 8);
+    const sail = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 6.4), mat(0xfaf6ec, { side: THREE.DoubleSide }));
+    sail.position.set(-0.5, 7, 0); sail.rotation.y = Math.PI / 2; shadow(sail); myShip.add(sail);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.8), mat(0xff3fa4, { side: THREE.DoubleSide }));
+    flag.position.set(-1.2, 11.2, 0); myShip.add(flag);
+  }
+  if (parts.engine) { box(2.4, 1.6, 2.4, 0x555a60, 3.6, 2.6, 0, myShip, { metalness: 0.6, roughness: 0.4 }); cyl(0.25, 0.3, 2, 0x222222, 4.2, 4.2, 0.6, myShip, 10); }
+  if (parts.fuel) { const tk = cyl(0.7, 0.7, 2.6, 0xc02020, 1.2, 2.5, -1.2, myShip, 16, { metalness: 0.4 }); tk.rotation.x = Math.PI / 2; }
+  if (parts.rudder) box(0.3, 2.4, 0.25, 0x5a3010, 6.2, 0.4, 0, myShip);
+  if (parts.compass) { cyl(0.5, 0.5, 0.25, 0xd4af37, -3.6, 2, 0, myShip, 16, { metalness: 0.8, roughness: 0.2 }); }
+  const lb = makeLabel(n === PARTS.length ? '⛵ あなたの船（完成！）' : `🔨 あなたの船 ${n}/${PARTS.length}`, n === PARTS.length ? '#6bff8f' : '#fff', 1.6);
+  lb.position.set(0, 13, 0); myShip.add(lb);
+}
+
+// =====================================================
+//  プレイヤー・入力
+// =====================================================
+let myId = null, PARTS = [], started = false;
+const me = { money: 0, parts: {}, escaped: false };
+const player = { x: 0, z: 25, ry: Math.PI, mesh: null, moving: false };
+const others = {};
+const keys = {};
+let camYaw = 0, camPitch = 0.45, camDist = 15;
+let panelOpen = null;
+let lastSent = '';
+
+addEventListener('keydown', (e) => {
+  if (document.activeElement === $('chatInput')) {
+    if (e.key === 'Enter') { const v = $('chatInput').value.trim(); if (v) socket.emit('chat', v); $('chatInput').value = ''; $('chatInput').blur(); }
+    else if (e.key === 'Escape') $('chatInput').blur();
+    return;
+  }
+  if (document.activeElement && document.activeElement.tagName === 'INPUT') { if (e.key === 'Escape') document.activeElement.blur(); return; }
+  if (!started) return;
+  keys[e.code] = true;
+  if (e.code === 'Escape' && panelOpen) closePanel();
+  else if (e.code === 'KeyE') { if (panelOpen) closePanel(); else { const s = nearestStation(); if (s) openPanel(s); } }
+  else if (e.code === 'Enter' && !panelOpen) { e.preventDefault(); $('chatInput').focus(); }
+  else if (e.code === 'Space' && panelOpen === 'fishing') { e.preventDefault(); fishAction(); }
+  else if (e.code === 'Space' && panelOpen === 'slots') { e.preventDefault(); ACTIONS.slotSpin(); }
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+let dragging = false, lx = 0, ly = 0;
+renderer.domElement.addEventListener('mousedown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; });
+addEventListener('mouseup', () => (dragging = false));
+addEventListener('mousemove', (e) => {
+  if (!dragging) return;
+  camYaw -= (e.clientX - lx) * 0.006;
+  camPitch = Math.max(0.12, Math.min(1.25, camPitch + (e.clientY - ly) * 0.004));
+  lx = e.clientX; ly = e.clientY;
+});
+renderer.domElement.addEventListener('wheel', (e) => { camDist = Math.max(6, Math.min(40, camDist + e.deltaY * 0.02)); }, { passive: true });
+
+function walkable(x, z) {
+  if (Math.hypot(x, z) < ISLAND_R) return true;
+  return WALK_RECTS.some((r) => x > r.x1 && x < r.x2 && z > r.z1 && z < r.z2);
+}
+function collide(x, z) {
+  const R = 0.5;
+  for (const c of circleCols) {
+    const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), m = c.r + R;
+    if (d < m && d > 1e-4) { x = c.x + (dx / d) * m; z = c.z + (dz / d) * m; }
+  }
+  for (const r of rectCols) {
+    if (x > r.x1 - R && x < r.x2 + R && z > r.z1 - R && z < r.z2 + R) {
+      const pen = [x - (r.x1 - R), r.x2 + R - x, z - (r.z1 - R), r.z2 + R - z];
+      const m = Math.min(...pen), i = pen.indexOf(m);
+      if (i === 0) x = r.x1 - R; else if (i === 1) x = r.x2 + R; else if (i === 2) z = r.z1 - R; else z = r.z2 + R;
+    }
+  }
+  return [x, z];
+}
+function lerpAngle(a, b, t) { let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; }
+function nearestStation() {
+  let best = null, bd = 1e9;
+  for (const k in ST) { const s = ST[k], d = Math.hypot(player.x - s.x, player.z - s.z); if (d < s.r && d < bd) { bd = d; best = k; } }
+  return best;
+}
+function animateLegs(mesh, moving, t) {
+  const sw = moving ? Math.sin(t * 12) * 0.7 : 0;
+  mesh.userData.legs[0].rotation.x = sw; mesh.userData.legs[1].rotation.x = -sw;
+}
+
+function updatePlayer(dt, t) {
+  let mx = 0, mz = 0;
+  if (!panelOpen) {
+    if (keys.KeyW || keys.ArrowUp) mz += 1;
+    if (keys.KeyS || keys.ArrowDown) mz -= 1;
+    if (keys.KeyA || keys.ArrowLeft) mx -= 1;
+    if (keys.KeyD || keys.ArrowRight) mx += 1;
+  }
+  const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw), rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+  let vx = fx * mz + rx * mx, vz = fz * mz + rz * mx;
+  const len = Math.hypot(vx, vz);
+  player.moving = len > 0;
+  if (len > 0) {
+    vx /= len; vz /= len;
+    const sp = keys.ShiftLeft || keys.ShiftRight ? 17 : 10;
+    let nx = player.x + vx * sp * dt, nz = player.z + vz * sp * dt;
+    if (!walkable(nx, nz)) { if (walkable(nx, player.z)) nz = player.z; else if (walkable(player.x, nz)) nx = player.x; else { nx = player.x; nz = player.z; } }
+    [nx, nz] = collide(nx, nz);
+    if (walkable(nx, nz)) { player.x = nx; player.z = nz; }
+    player.ry = lerpAngle(player.ry, Math.atan2(vx, vz), Math.min(1, dt * 12));
+  }
+  player.mesh.position.set(player.x, player.moving ? Math.abs(Math.sin(t * 12)) * 0.12 : 0, player.z);
+  player.mesh.rotation.y = player.ry;
+  animateLegs(player.mesh, player.moving, t);
+
+  const cd = camDist;
+  camera.position.set(player.x + Math.sin(camYaw) * Math.cos(camPitch) * cd, 1.6 + Math.sin(camPitch) * cd, player.z + Math.cos(camYaw) * Math.cos(camPitch) * cd);
+  camera.lookAt(player.x, 1.6, player.z);
+
+  const key = `${player.x.toFixed(2)},${player.z.toFixed(2)},${player.ry.toFixed(2)}`;
+  if (key !== lastSent && (t - (updatePlayer.last || 0)) > 0.066) {
+    updatePlayer.last = t; lastSent = key;
+    socket.emit('move', { x: player.x, z: player.z, ry: player.ry });
+  }
+  const st = nearestStation();
+  const pr = $('prompt');
+  if (st && !panelOpen) { pr.textContent = `[E] ${ST[st].label}`; pr.classList.remove('hidden'); }
+  else pr.classList.add('hidden');
+}
+
+// =====================================================
+//  UI 共通
+// =====================================================
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.opacity = 0), 2200); }
+function announce(msg) { const d = document.createElement('div'); d.textContent = msg; $('announce').appendChild(d); setTimeout(() => d.remove(), 6000); while ($('announce').children.length > 4) $('announce').firstChild.remove(); }
+function addChat(html) { const d = document.createElement('div'); d.innerHTML = html; $('chatLog').appendChild(d); while ($('chatLog').children.length > 9) $('chatLog').firstChild.remove(); }
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function partsCount() { return PARTS.filter((p) => me.parts[p.id]).length; }
+function updateHUD() {
+  $('money').textContent = fmt(me.money);
+  const owned = PARTS.filter((p) => me.parts[p.id]).reduce((a, p) => a + p.price, 0);
+  const total = PARTS.reduce((a, p) => a + p.price, 0) || 1;
+  const progress = Math.min(1, (owned + me.money) / total);
+  $('goalFill').style.width = progress * 100 + '%';
+  $('goalText').textContent = me.escaped ? '🚢 脱出成功！' : `船の部品 ${partsCount()}/${PARTS.length}　（目標 ${fmt(total)}）`;
+}
+const lastBet = { bjBet: 100, slotBet: 50, pkBuy: 1000 };
+function keepInputs() { $('panelBody').querySelectorAll('input[id]').forEach((i) => (lastBet[i.id] = i.value)); }
+function readBet(id) { const v = Math.floor(+$(id)?.value || 0); lastBet[id] = v; return v; }
+function betControl(id) {
+  return `<div class="betrow">ベット <input type="number" id="${id}" value="${lastBet[id]}" min="10" step="10">
+    <button data-add="${id}:10">+10</button><button data-add="${id}:100">+100</button><button data-add="${id}:1000">+1000</button>
+    <button data-half="${id}">½</button><button data-max="${id}">全額</button></div>`;
+}
+function cardHTML(c, sm = false) {
+  if (!c) return `<div class="card back ${sm ? 'sm' : ''}"></div>`;
+  return `<div class="card ${c.s === 1 || c.s === 2 ? 'redc' : ''} ${sm ? 'sm' : ''}"><div>${RANKS[c.r] || c.r}</div><div class="s">${SUITS[c.s]}</div></div>`;
+}
+
+function openPanel(name) {
+  panelOpen = name;
+  $('panel').classList.remove('hidden');
+  $('prompt').classList.add('hidden');
+  renderPanel();
+}
+function closePanel() {
+  if (panelOpen === 'fishing') fishReset();
+  panelOpen = null;
+  $('panel').classList.add('hidden');
+}
+function renderPanel() {
+  if (!panelOpen) return;
+  keepInputs();
+  ({ blackjack: renderBJ, slots: renderSlots, roulette: renderRoulette, poker: renderPoker, fishing: renderFishing, shipyard: renderShipyard })[panelOpen]();
+}
+$('panelClose').onclick = closePanel;
+$('panelBody').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  b.blur(); // Spaceキーで二重に押されないように
+  const d = b.dataset;
+  if (d.add) { const [id, v] = d.add.split(':'); $(id).value = Math.max(0, (+$(id).value || 0) + +v); return; }
+  if (d.half) { $(d.half).value = Math.max(10, Math.floor((+$(d.half).value || 0) / 2)); return; }
+  if (d.max) { $(d.max).value = Math.floor(me.money); return; }
+  if (d.chip) { selChip = +d.chip; renderPanel(); return; }
+  if (d.rl) { const [type, n] = d.rl.split(':'); socket.emit('rlBet', { type, n: +n, amount: selChip }); return; }
+  if (d.buy) { socket.emit('buyPart', d.buy); return; }
+  if (d.act && ACTIONS[d.act]) ACTIONS[d.act]();
+});
+const ACTIONS = {
+  bjStart: () => socket.emit('bjStart', { bet: readBet('bjBet') }),
+  bjHit: () => socket.emit('bjHit'),
+  bjStand: () => socket.emit('bjStand'),
+  bjDouble: () => socket.emit('bjDouble'),
+  slotSpin: () => spinSlots(),
+  rlClear: () => socket.emit('rlClear'),
+  pkSit: () => socket.emit('pkSit', { buyIn: readBet('pkBuy') }),
+  pkLeave: () => socket.emit('pkLeave'),
+  pkBot: () => socket.emit('pkAddBot'),
+  pkNoBots: () => socket.emit('pkRemoveBots'),
+  pkFold: () => socket.emit('pkAct', { action: 'fold' }),
+  pkCall: () => socket.emit('pkAct', { action: 'call' }),
+  pkRaise: () => socket.emit('pkAct', { action: 'raise' }),
+  fish: () => fishAction(),
+  escape: () => socket.emit('escape'),
+  restart: () => socket.emit('restart'),
+};
+const P = () => $('panelBody');
+
+// =====================================================
+//  ブラックジャック
+// =====================================================
+let bjState = null;
+function renderBJ() {
+  const s = bjState, playing = s && s.status === 'playing';
+  P().innerHTML = `<h2>🃏 ブラックジャック</h2>
+    <p class="sub">21に近いほうが勝ち（勝ち＝2倍、ブラックジャック＝2.5倍）。ディーラーは17以上で止まる。</p>
+    <div class="bj-area">
+      <div>ディーラー ${s ? `（${s.dv}${playing ? ' + ?' : ''}）` : ''}</div>
+      <div class="cards">${s ? s.dealer.map((c) => cardHTML(c)).join('') : ''}</div>
+      <div>あなた ${s ? `（${s.pv}）　ベット ${fmt(s.bet)}` : ''}</div>
+      <div class="cards">${s ? s.player.map((c) => cardHTML(c)).join('') : ''}</div>
+    </div>
+    <div class="result">${s && s.status === 'done' ? esc(s.result) + (s.payout ? `　+${fmt(s.payout)}` : '') : ''}</div>
+    ${playing
+      ? `<div class="btns"><button class="big green" data-act="bjHit">ヒット</button><button class="big red" data-act="bjStand">スタンド</button>${s.canDouble ? '<button class="big" data-act="bjDouble">ダブル</button>' : ''}</div>`
+      : `${betControl('bjBet')}<div class="btns"><button class="big" data-act="bjStart">配る</button></div>`}`;
+}
+
+// =====================================================
+//  スロット
+// =====================================================
+const SLOT_SYMS = ['🍒', '🍋', '🔔', '⭐', '💎', '7️⃣'];
+let slotSpinning = false, slotReels = ['7️⃣', '7️⃣', '7️⃣'], slotMsg = '';
+function renderSlots() {
+  P().innerHTML = `<h2>🎰 スロット</h2><p class="sub">3つそろえば大当たり！ Spaceキーでも回せます。</p>
+    <div class="reels">${slotReels.map((s, i) => `<div class="reel" id="reel${i}">${s}</div>`).join('')}</div>
+    <div class="result" id="slotMsg">${slotMsg}</div>
+    ${betControl('slotBet')}
+    <div class="btns"><button class="big" data-act="slotSpin" id="spinBtn" ${slotSpinning ? 'disabled' : ''}>SPIN</button></div>
+    <div class="paytable">
+      <div>🍒🍒🍒 ×5</div><div>🍋🍋🍋 ×8</div><div>🔔🔔🔔 ×15</div>
+      <div>⭐⭐⭐ ×25</div><div>💎💎💎 ×50</div><div>7️⃣7️⃣7️⃣ ×100</div>
+      <div>💎か7️⃣のペア ×5</div><div>その他ペア ×1</div><div></div>
+    </div>`;
+}
+let slotTimer = null;
+function spinSlots() {
+  if (slotSpinning || panelOpen !== 'slots') return;
+  const bet = readBet('slotBet');
+  if (bet < 10 || bet > me.money) return toast('ベットは10円以上・所持金以内で');
+  slotSpinning = true; slotMsg = '';
+  me.money -= bet; updateHUD();
+  renderSlots();
+  const stopped = [false, false, false];
+  slotTimer = setInterval(() => {
+    for (let i = 0; i < 3; i++) if (!stopped[i]) { const el = $('reel' + i); if (el) { el.textContent = SLOT_SYMS[Math.floor(Math.random() * 6)]; el.classList.add('spin'); } }
+  }, 60);
+  spinSlots.stopped = stopped; spinSlots.bet = bet;
+  socket.emit('slot', { bet });
+}
+socket.on('slotResult', (r) => {
+  const stopped = spinSlots.stopped || [];
+  if (!r.ok) { clearInterval(slotTimer); slotSpinning = false; me.money += spinSlots.bet || 0; updateHUD(); toast(r.msg); renderPanelIf('slots'); return; }
+  [700, 1050, 1400].forEach((ms, i) => setTimeout(() => {
+    stopped[i] = true; slotReels[i] = r.reels[i];
+    const el = $('reel' + i); if (el) { el.textContent = r.reels[i]; el.classList.remove('spin'); }
+    if (i === 2) {
+      clearInterval(slotTimer); slotSpinning = false;
+      me.money = r.money; updateHUD();
+      slotMsg = r.win > 0 ? `${r.kind}　+${fmt(r.win)}` : 'はずれ…';
+      renderPanelIf('slots');
+      slotScreens.forEach((s) => (s.userData.flash = r.mult >= 15 ? 3 : 0));
+    }
+  }, ms));
+});
+function renderPanelIf(name) { if (panelOpen === name) renderPanel(); }
+
+// =====================================================
+//  ルーレット
+// =====================================================
+let rl = null, selChip = 100, wheelAngle = 0, rlAnim = null, rlWinMsg = '';
+function drawWheel(g, size, angle, result) {
+  const c = size / 2, R = size / 2 - 4, seg = (Math.PI * 2) / 37;
+  g.clearRect(0, 0, size, size);
+  g.fillStyle = '#5a3510'; g.beginPath(); g.arc(c, c, R + 4, 0, Math.PI * 2); g.fill();
+  for (let i = 0; i < 37; i++) {
+    const a0 = angle + i * seg;
+    g.fillStyle = numColor(WHEEL[i]);
+    g.beginPath(); g.moveTo(c, c); g.arc(c, c, R, a0, a0 + seg); g.closePath(); g.fill();
+    g.strokeStyle = '#d4af37'; g.lineWidth = 1; g.stroke();
+    g.save(); g.translate(c, c); g.rotate(a0 + seg / 2); g.fillStyle = '#fff';
+    g.font = `bold ${Math.round(size / 26)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.translate(R * 0.84, 0); g.rotate(Math.PI / 2); g.fillText(WHEEL[i], 0, 0); g.restore();
+  }
+  g.fillStyle = '#3a2008'; g.beginPath(); g.arc(c, c, R * 0.62, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#d4af37'; g.beginPath(); g.arc(c, c, R * 0.18, 0, Math.PI * 2); g.fill();
+  if (result !== null && result !== undefined) {
+    g.fillStyle = '#fff'; g.font = `bold ${Math.round(size / 6)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(result, c, c + R * 0.38);
+  }
+}
+function drawRlCanvas() {
+  const cv = $('rlCanvas'); if (!cv) return;
+  const g = cv.getContext('2d');
+  const showRes = rl && rl.phase === 'result' ? rl.result : null;
+  drawWheel(g, cv.width, wheelAngle, showRes);
+  // ボール & 指針
+  const c = cv.width / 2;
+  g.fillStyle = '#ffd75e'; g.beginPath(); g.moveTo(c - 9, 0); g.lineTo(c + 9, 0); g.lineTo(c, 16); g.fill();
+  if (rl && rl.phase !== 'bet') { g.fillStyle = '#fff'; g.beginPath(); g.arc(c, 26, 6, 0, Math.PI * 2); g.fill(); }
+}
+function startWheelSpin(result) {
+  const seg = (Math.PI * 2) / 37, idx = WHEEL.indexOf(result);
+  let target = -Math.PI / 2 - (idx + 0.5) * seg;
+  while (target < wheelAngle + Math.PI * 8) target += Math.PI * 2;
+  rlAnim = { from: wheelAngle, to: target, t0: performance.now(), dur: 5800 };
+}
+function updateWheelAnim() {
+  if (rlAnim) {
+    const k = Math.min(1, (performance.now() - rlAnim.t0) / rlAnim.dur);
+    wheelAngle = rlAnim.from + (rlAnim.to - rlAnim.from) * (1 - Math.pow(1 - k, 3));
+    if (k >= 1) rlAnim = null;
+    drawRlCanvas();
+  } else if (rl && rl.phase === 'bet') { wheelAngle += 0.004; if (panelOpen === 'roulette') drawRlCanvas(); }
+  rlWheel3D.rotation.y = -wheelAngle;
+}
+const RL_OUT = [['low', '1-18'], ['even', '偶数'], ['red', '赤'], ['black', '黒'], ['odd', '奇数'], ['high', '19-36']];
+function renderRoulette() {
+  if (!rl) { P().innerHTML = '<h2>🎡 ルーレット</h2><p>接続中…</p>'; return; }
+  const my = rl.bets.filter((b) => b.pid === myId);
+  const onCell = (type, n = 0) => my.filter((b) => b.type === type && (type !== 'num' || b.n === n)).reduce((a, b) => a + b.amount, 0);
+  const mark = (v) => (v ? `<span class="chipmark">${v >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : v}</span>` : '');
+  const phaseTxt = rl.phase === 'bet' ? `ベット受付中　残り ${rl.timeLeft} 秒` : rl.phase === 'spin' ? '回転中…' : `結果：<span style="color:${numColor(rl.result) === '#1b1b1b' ? '#fff' : numColor(rl.result)}">${rl.result}</span>`;
+  let grid = `<button class="n-zero" data-rl="num:0">0${mark(onCell('num', 0))}</button>`;
+  for (let row = 0; row < 3; row++) for (let col = 0; col < 12; col++) {
+    const n = col * 3 + (3 - row);
+    grid += `<button class="${RED_NUMS.has(n) ? 'n-red' : 'n-black'}" data-rl="num:${n}">${n}${mark(onCell('num', n))}</button>`;
+  }
+  const disabled = rl.phase !== 'bet' ? 'disabled' : '';
+  const total = my.reduce((a, b) => a + b.amount, 0);
+  const betters = [...new Set(rl.bets.filter((b) => b.pid !== myId).map((b) => b.name))];
+  P().innerHTML = `<h2>🎡 ルーレット</h2><p class="sub">チップを選んで盤面をクリック。数字1点=36倍、赤黒・奇偶・前後半=2倍、ダズン=3倍。みんな同じ回転で勝負！</p>
+    <div class="rl-top">
+      <canvas id="rlCanvas" width="210" height="210"></canvas>
+      <div style="text-align:center">
+        <div class="rl-phase">${phaseTxt}</div>
+        <div style="margin:8px 0">あなたのベット合計：<b>${fmt(total)}</b></div>
+        <div class="result" style="font-size:18px">${rlWinMsg}</div>
+        <div style="font-size:12px;color:#bba;margin:6px 0">直近の結果</div>
+        <div class="hist">${rl.history.map((n) => `<span style="background:${numColor(n)}">${n}</span>`).join('')}</div>
+        ${betters.length ? `<div style="font-size:12px;color:#bba;margin-top:8px">参加中：${betters.map(esc).join('、')}</div>` : ''}
+      </div>
+    </div>
+    <fieldset ${disabled} style="border:none;padding:0;margin:0">
+      <div class="rl-board">${grid}</div>
+      <div class="rl-out" style="grid-template-columns:repeat(3,1fr)">
+        <button data-rl="d1:0">1st 12 (1-12)${mark(onCell('d1'))}</button><button data-rl="d2:0">2nd 12 (13-24)${mark(onCell('d2'))}</button><button data-rl="d3:0">3rd 12 (25-36)${mark(onCell('d3'))}</button>
+      </div>
+      <div class="rl-out">${RL_OUT.map(([t, l]) => `<button data-rl="${t}:0" style="${t === 'red' ? 'background:#b51a1a' : t === 'black' ? 'background:#1b1b1b' : ''}">${l}${mark(onCell(t))}</button>`).join('')}</div>
+    </fieldset>
+    <div class="chips">${[10, 50, 100, 500, 1000, 5000].map((v) => `<button data-chip="${v}" class="${selChip === v ? 'sel' : ''}">${v >= 1000 ? v / 1000 + 'k' : v}</button>`).join('')}
+      <button class="red" data-act="rlClear" style="border-radius:8px;width:auto;padding:0 12px" ${disabled}>ベット取消</button></div>`;
+  drawRlCanvas();
+}
+
+// =====================================================
+//  ポーカー
+// =====================================================
+let pk = null;
+const SEAT_POS = [[50, 90], [12, 70], [12, 28], [50, 9], [88, 28], [88, 70]];
+function renderPoker() {
+  if (!pk) { P().innerHTML = '<h2>♠ ポーカー</h2><p>接続中…</p>'; return; }
+  const mine = pk.mySeat >= 0 ? pk.seats[pk.mySeat] : null;
+  const myTurn = pk.phase === 'betting' && pk.toAct === pk.mySeat && mine;
+  const toCall = mine ? pk.currentBet - mine.bet : 0;
+  // 自分の席が下に来るように回転
+  const rot = pk.mySeat >= 0 ? pk.mySeat : 0;
+  let seatsHTML = '';
+  for (let i = 0; i < 6; i++) {
+    const s = pk.seats[i];
+    const [x, y] = SEAT_POS[(i - rot + 6) % 6];
+    if (!s) { seatsHTML += `<div class="pk-seat pk-empty" style="left:${x}%;top:${y}%">空席</div>`; continue; }
+    const cls = ['pk-seat', pk.toAct === i && pk.phase === 'betting' ? 'turn' : '', i === pk.mySeat ? 'mine' : '', s.folded ? 'fold' : ''].join(' ');
+    const hand = pk.phase === 'result' && pk.lastResult?.hands?.find((h) => h.seat === i);
+    seatsHTML += `<div class="${cls}" style="left:${x}%;top:${y}%">
+      <div class="nm">${s.isBot ? '🤖' : '🙂'} ${esc(s.name)}${pk.dealer === i ? '<span class="dealer-btn">D</span>' : ''}</div>
+      <div>${s.stack.toLocaleString()} チップ</div>
+      <div class="cards">${s.cards.map((c) => cardHTML(c, true)).join('')}</div>
+      <div class="bet">${s.folded ? 'フォールド' : s.allIn ? 'オールイン' : s.bet ? 'ベット ' + s.bet : '&nbsp;'}${hand ? '<br>' + hand.hand : ''}</div>
+      ${pk.toAct === i && pk.phase === 'betting' && !s.isBot ? `<div style="color:#ffd75e">⏱ ${pk.timer}</div>` : ''}
+    </div>`;
+  }
+  let status = '';
+  if (pk.phase === 'waiting') status = '2人以上そろうと始まります（CPUを追加できます）';
+  else if (pk.phase === 'result' && pk.lastResult) status = pk.lastResult.winners.map((w) => `🏆 ${esc(w.name)} +${w.amount}${w.hand ? '（' + w.hand + '）' : ''}`).join('　');
+  let controls = '';
+  if (!mine) {
+    controls = `<div class="betrow">バイイン <input type="number" id="pkBuy" value="${lastBet.pkBuy}" min="${pk.minBuyIn}" step="100">
+      <button data-add="pkBuy:500">+500</button><button data-max="pkBuy">全額</button>
+      <button class="green" data-act="pkSit">着席する</button></div>`;
+  } else if (myTurn) {
+    controls = `<div class="btns">
+      <button class="big red" data-act="pkFold">フォールド</button>
+      <button class="big green" data-act="pkCall">${toCall > 0 ? `コール ${Math.min(toCall, mine.stack)}` : 'チェック'}</button>
+      <button class="big" data-act="pkRaise" ${!pk.canRaise || mine.stack <= toCall ? 'disabled' : ''}>${pk.currentBet === 0 ? 'ベット' : 'レイズ'} → ${pk.currentBet + pk.raiseSize}</button></div>`;
+  } else {
+    controls = `<div style="text-align:center;color:#bba;margin:10px">${pk.phase === 'betting' ? 'ほかのプレイヤーの番です…' : ''}</div>`;
+  }
+  P().innerHTML = `<h2>♠ テキサスホールデム</h2>
+    <p class="sub">手札2枚＋場の5枚で役を作る。SB10 / BB20 の固定リミット。席を立つとチップは所持金に戻ります。</p>
+    <div class="pk-table"><div class="pk-felt"></div>
+      <div class="pk-center"><div class="cards">${pk.board.map((c) => cardHTML(c, true)).join('')}</div>
+        <div>ポット <b style="color:#ffd75e">${pk.pot.toLocaleString()}</b></div></div>
+      ${seatsHTML}
+    </div>
+    <div style="text-align:center;min-height:22px;color:#ffd75e;font-weight:bold">${status}</div>
+    ${controls}
+    <div class="btns">
+      ${mine ? '<button class="red" data-act="pkLeave">席を立つ</button>' : ''}
+      <button data-act="pkBot">🤖 CPUを追加</button><button data-act="pkNoBots">CPUを全員外す</button>
+    </div>
+    <div class="pk-log">${pk.log.map(esc).join('<br>')}</div>`;
+}
+
+// =====================================================
+//  釣り
+// =====================================================
+let fish = { state: 'idle', msg: '', timer: null, raf: null, zone: 0, zw: 0, pos: 0, dir: 1, speed: 0 };
+function fishReset() { clearTimeout(fish.timer); cancelAnimationFrame(fish.raf); fish.state = 'idle'; bobber.visible = false; }
+function renderFishing() {
+  let inner = '';
+  if (fish.state === 'idle') inner = `<div class="bigemoji">🎣</div><div class="result">${fish.msg}</div><div class="btns"><button class="big" data-act="fish">キャストする（Space）</button></div>`;
+  else if (fish.state === 'wait') inner = `<div class="bigemoji">🌊</div><p>ウキを見つめている…<br><small>まだ押しちゃダメ！</small></p>`;
+  else if (fish.state === 'bite') inner = `<div class="bigemoji">❗</div><p style="font-size:20px;color:#ffd75e"><b>かかった！ 緑のところで Space！</b></p>
+    <div class="fish-bar"><div class="fish-zone" style="left:${fish.zone}%;width:${fish.zw}%"></div>
+    <div class="fish-perfect" style="left:${fish.zone + fish.zw / 2 - 2}%;width:4%"></div><div class="fish-marker" id="fishMarker"></div></div>
+    <div class="btns"><button class="big" data-act="fish">釣り上げる！</button></div>`;
+  else if (fish.state === 'reel') inner = `<div class="bigemoji">🌀</div><p>リールを巻いている…</p>`;
+  P().innerHTML = `<h2>🎣 釣り</h2><p class="sub">ウキが沈んだら、ゲージが緑のときに Space。黄色の真ん中ならパーフェクト（レアな魚が出やすい＋20%ボーナス）</p><div class="fish-area">${inner}</div>`;
+}
+function fishAction() {
+  if (fish.state === 'idle') {
+    fish.state = 'wait'; fish.msg = '';
+    bobber.visible = true; bobber.userData.bite = false;
+    renderFishing();
+    fish.timer = setTimeout(() => {
+      fish.state = 'bite'; bobber.userData.bite = true;
+      fish.zw = 14 + Math.random() * 10; fish.zone = 8 + Math.random() * (84 - fish.zw);
+      fish.pos = 0; fish.dir = 1; fish.speed = 70 + Math.random() * 50;
+      renderFishing();
+      let last = performance.now();
+      const step = (now) => {
+        const dt = (now - last) / 1000; last = now;
+        fish.pos += fish.dir * fish.speed * dt;
+        if (fish.pos > 99) { fish.pos = 99; fish.dir = -1; } if (fish.pos < 0) { fish.pos = 0; fish.dir = 1; }
+        const m = $('fishMarker'); if (m) m.style.left = fish.pos + '%';
+        fish.raf = requestAnimationFrame(step);
+      };
+      fish.raf = requestAnimationFrame(step);
+      fish.timer = setTimeout(() => { if (fish.state === 'bite') { fishReset(); fish.msg = '遅すぎた… 逃げられた'; renderPanelIf('fishing'); } }, 4000);
+    }, 1500 + Math.random() * 2500);
+  } else if (fish.state === 'wait') {
+    fishReset(); fish.msg = '早すぎた！ 魚が逃げた'; renderFishing();
+  } else if (fish.state === 'bite') {
+    clearTimeout(fish.timer); cancelAnimationFrame(fish.raf);
+    const center = fish.zone + fish.zw / 2, d = Math.abs(fish.pos - center);
+    let score = d <= 2 ? 1 : d <= fish.zw / 2 ? 0.9 - (d / (fish.zw / 2)) * 0.45 : 0.1;
+    fish.state = 'reel'; renderFishing();
+    socket.emit('fish', { score });
+  }
+}
+socket.on('fishResult', (r) => {
+  fishReset();
+  fish.msg = r.ok ? `${r.emoji} ${r.name}！ +${fmt(r.value)}${r.perfect ? '<br><small style="color:#6bff8f">PERFECT ボーナス！</small>' : ''}` : r.msg;
+  renderPanelIf('fishing');
+});
+
+// =====================================================
+//  造船所
+// =====================================================
+function renderShipyard() {
+  const all = PARTS.every((p) => me.parts[p.id]);
+  const remain = PARTS.filter((p) => !me.parts[p.id]).reduce((a, p) => a + p.price, 0);
+  P().innerHTML = `<h2>⚓ 造船所</h2><p class="sub">「部品さえあれば、いつでも船を組んでやるぜ」— 部品をそろえて島を脱出しよう！</p>
+    <div class="parts">${PARTS.map((p) => `<div class="part ${me.parts[p.id] ? 'owned' : ''}">
+      <div><b>${p.name}</b>　<span style="color:#ffd75e">${fmt(p.price)}</span></div>
+      ${me.parts[p.id] ? '<span style="color:#6bff8f">✔ 取り付け済み</span>' : `<button data-buy="${p.id}" ${me.money < p.price ? 'disabled' : ''}>購入</button>`}
+    </div>`).join('')}</div>
+    <p style="text-align:center">残り必要額：<b style="color:#ffd75e">${fmt(remain)}</b>　所持金：${fmt(me.money)}</p>
+    <div class="btns">${me.escaped
+      ? '<p>すでに脱出済み！</p><button class="big" data-act="restart">もう一度ゼロから挑戦</button>'
+      : `<button class="big green" data-act="escape" ${all ? '' : 'disabled'}>🚢 出航して脱出する！</button>`}</div>`;
+}
+
+// =====================================================
+//  ネットワーク
+// =====================================================
+$('startBtn').onclick = () => {
+  socket.emit('join', { name: $('nameInput').value, room: $('roomInput').value });
+  $('login').classList.add('hidden');
+  ['hud', 'board', 'chat', 'help'].forEach((id) => $(id).classList.remove('hidden'));
+  started = true;
+};
+$('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('startBtn').click(); });
+$('victoryClose').onclick = () => $('victory').classList.add('hidden');
+
+function addOther(p) {
+  const mesh = makeChar(p.color);
+  const lb = makeLabel(p.name, '#fff', 0.9); lb.position.y = 3.3; mesh.add(lb);
+  mesh.position.set(p.x, 0, p.z); scene.add(mesh);
+  others[p.id] = { mesh, tx: p.x, tz: p.z, tr: p.ry, ry: p.ry };
+}
+socket.on('init', (d) => {
+  myId = d.id; PARTS = d.parts;
+  $('roomTag').textContent = d.room === 'main' ? 'みんなの島' : `合言葉：${d.room}`;
+  for (const p of d.players) {
+    if (p.id === myId) {
+      player.x = p.x; player.z = p.z; player.ry = p.ry;
+      player.mesh = makeChar(p.color);
+      const lb = makeLabel(p.name, '#9ef', 0.9); lb.position.y = 3.3; player.mesh.add(lb);
+      scene.add(player.mesh);
+    } else addOther(p);
+  }
+  buildShip(me.parts); updateHUD();
+});
+socket.on('playerJoined', (p) => { if (p.id !== myId && !others[p.id]) addOther(p); });
+socket.on('playerLeft', (id) => { const o = others[id]; if (o) { scene.remove(o.mesh); delete others[id]; } });
+socket.on('state', (st) => { for (const id in st) { const o = others[id]; if (o) [o.tx, o.tz, o.tr] = st[id]; } });
+socket.on('me', (d) => {
+  const before = JSON.stringify(me.parts);
+  if (!slotSpinning) me.money = d.money;
+  me.parts = d.parts;
+  const wasEscaped = me.escaped; me.escaped = d.escaped;
+  if (before !== JSON.stringify(me.parts) || (wasEscaped && !d.escaped)) {
+    if (!d.escaped) { shipSailing = false; myShip.visible = true; myShip.position.set(-74, 0, 18); }
+    buildShip(me.parts);
+  }
+  updateHUD();
+  if (panelOpen === 'shipyard') renderShipyard();
+});
+socket.on('bjState', (s) => { bjState = s; renderPanelIf('blackjack'); });
+socket.on('rlState', (s) => {
+  if (s.phase === 'spin' && (!rl || rl.phase !== 'spin')) { rlWinMsg = ''; startWheelSpin(s.result); }
+  if (s.phase === 'bet' && rl && rl.phase !== 'bet') rlWinMsg = '';
+  rl = s;
+  renderPanelIf('roulette');
+});
+socket.on('rlWin', (d) => { rlWinMsg = `🎉 ${d.result} 的中！ +${fmt(d.win)}`; if (panelOpen !== 'roulette') toast(`ルーレット的中！ +${fmt(d.win)}`); renderPanelIf('roulette'); });
+socket.on('pkState', (s) => { pk = s; renderPanelIf('poker'); });
+socket.on('board', (list) => {
+  list.sort((a, b) => (b.escaped - a.escaped) || (b.parts - a.parts) || (b.money - a.money));
+  $('board').innerHTML = `<h3>🏝️ 島の漂流者たち</h3>` + list.map((p) => `<div class="row"><span style="color:${p.color}">${p.escaped ? '🚢' : '●'} ${esc(p.name)}</span><span>${fmt(p.money)} ⚙${p.parts}/6</span></div>`).join('');
+});
+socket.on('chat', (m) => addChat(`<b style="color:${m.color}">${esc(m.name)}</b>：${esc(m.text)}`));
+socket.on('announce', (t) => announce(t));
+socket.on('toast', (t) => toast(t));
+socket.on('escaped', (d) => {
+  if (d.id === myId) {
+    closePanel();
+    $('victoryText').textContent = `あなたは ${d.rank} 番目にカジノ島を脱出した！`;
+    $('victory').classList.remove('hidden');
+    shipSailing = true;
+  }
+});
+socket.on('disconnect', () => toast('サーバーとの接続が切れました。再読み込みしてください'));
+
+// =====================================================
+//  メインループ
+// =====================================================
+const clock = new THREE.Clock();
+camera.position.set(0, 40, 90); camera.lookAt(0, 0, 0);
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  updateSea(t);
+  if (started && player.mesh) updatePlayer(dt, t);
+  else { camera.position.set(Math.sin(t * 0.08) * 100, 45, Math.cos(t * 0.08) * 100); camera.lookAt(0, 0, -5); }
+  for (const id in others) {
+    const o = others[id], m = o.mesh;
+    const dx = o.tx - m.position.x, dz = o.tz - m.position.z;
+    const moving = Math.hypot(dx, dz) > 0.05;
+    m.position.x += dx * Math.min(1, dt * 10); m.position.z += dz * Math.min(1, dt * 10);
+    m.position.y = moving ? Math.abs(Math.sin(t * 12)) * 0.12 : 0;
+    o.ry = lerpAngle(o.ry, o.tr, Math.min(1, dt * 10)); m.rotation.y = o.ry;
+    animateLegs(m, moving, t);
+  }
+  updateWheelAnim();
+  // 船
+  if (shipSailing) { myShip.position.x -= 9 * dt; myShip.rotation.z = Math.sin(t * 2) * 0.05; if (myShip.position.x < -300) myShip.visible = false; }
+  else { myShip.position.y = Math.sin(t * 1.5) * 0.15 - 0.2; myShip.rotation.x = Math.sin(t * 1.1) * 0.03; }
+  // ウキ
+  if (bobber.visible) bobber.position.y = bobber.userData.bite ? -0.3 + Math.sin(t * 25) * 0.15 : Math.sin(t * 3) * 0.1;
+  // スロット画面のフラッシュ
+  slotScreens.forEach((s, i) => { s.material.color.setHSL(0, 0, s.userData.flash > 0 ? 0.6 + 0.4 * Math.sin(t * 20 + i) : 1); if (s.userData.flash > 0) s.userData.flash -= dt; });
+  sign.material.color.setHSL(0, 0, 0.85 + 0.15 * Math.sin(t * 3));
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
